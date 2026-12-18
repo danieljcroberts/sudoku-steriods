@@ -24,6 +24,7 @@ src/core/   pure game logic: no DOM, no window, no localStorage
   generator.ts  generatePuzzle(difficulty, seed): full grid, then remove clues while the rater can still solve it; retry until the rating matches
   history.ts    immutable undo/redo History<T> (past / present / future)
   game.ts       immutable GameState (givens/values/solution) + save/load validation
+  records.ts    best (fastest) solve time per difficulty: recordTime + save/load
   share.ts      share links (?p=<81 chars>, ?seed=N&d=hard) and pasted puzzles -> GameState
   fixtures.ts   known puzzles for tests
 src/ui/     plain-DOM UI
@@ -47,6 +48,7 @@ src/main.ts entry point (mounts the app with window.localStorage)
 - Undo/redo history is a `History<GameState>` (`src/core/history.ts`) held by the UI, in memory only (not saved). A new move clears the redo stack. Undo and redo keep the current `elapsed` so they don't rewind the clock; clock ticks use `replacePresent` so they aren't undo steps. The timer ticks once a second while the page is visible and the puzzle isn't solved.
 - "New game" asks first (an inline confirm bar, not `window.confirm`) when `hasProgress(state)` is true: any entry or pencil note on an unsolved puzzle. Escape, "Keep playing" or simply playing on dismisses it. `AppHandle.newGame` skips the prompt; `requestNewGame` is the button's behaviour.
 - The saved game lives in `localStorage` under `sudoku-steriods:game`. If you change the shape of `GameState`, update `deserializeGame` so that old or bad saves fall back to a new game rather than crashing. Optional fields added later (`notes`, `elapsed`) are defaulted when they're missing or invalid, so older saves keep working.
+- Best times live in `localStorage` under `sudoku-steriods:best` (`{ easy?: seconds, ... }`, see `src/core/records.ts`). A solve is recorded once, in `commit` on the move that turns the board from unsolved to solved, so reloading a solved game doesn't record it again. Shared/pasted puzzles count under their rated difficulty. The info bar shows the best time for the current game's difficulty.
 - Keep dependencies minimal (dev-only so far: vite, typescript, vitest, jsdom, prettier). Commit `package-lock.json`.
 - TypeScript is v7 (the native compiler). `tsc --noEmit` is the type check, and Vite/Vitest do the transpiling.
 

@@ -29,6 +29,12 @@ import {
 } from "../core/history";
 import { randomSeed } from "../core/random";
 import {
+  type BestTimes,
+  deserializeBestTimes,
+  recordTime,
+  serializeBestTimes,
+} from "../core/records";
+import {
   gameFromSource,
   parsePuzzleInput,
   parseShareQuery,
@@ -38,11 +44,13 @@ import {
 } from "../core/share";
 
 export const STORAGE_KEY = "sudoku-steriods:game";
+/** Fastest solve per difficulty (see core/records.ts). */
+export const BEST_TIMES_KEY = "sudoku-steriods:best";
 /** URL query parameters that carry a shared puzzle. */
 const SHARE_PARAMS = ["p", "puzzle", "seed", "d", "difficulty"];
 
 export interface AppOptions {
-  /** Where the current game is saved. Omit to disable saving. */
+  /** Where the current game and best times are saved. Omit to disable saving. */
   storage?: Pick<Storage, "getItem" | "setItem">;
   /** Seed source for new games (injectable for tests). */
   nextSeed?: () => number;
@@ -67,6 +75,7 @@ interface PendingGame {
 
 export interface AppHandle {
   getState(): GameState;
+  getBestTimes(): BestTimes;
   select(i: number): void;
   input(value: number): void;
   undo(): void;
@@ -105,7 +114,12 @@ export function mountApp(
   const nextSeed = options.nextSeed ?? randomSeed;
   const pageUrl = options.url ?? "http://localhost/";
 
-  let state = deserializeGame(safeGet(storage)) ?? newGame("easy", nextSeed());
+  let state =
+    deserializeGame(safeGet(storage, STORAGE_KEY)) ??
+    newGame("easy", nextSeed());
+  let bestTimes = deserializeBestTimes(safeGet(storage, BEST_TIMES_KEY));
+  /** What to say about the solve that just happened (empty after a reload). */
+  let solvedNote = "";
   /** Undo/redo history (in memory, not saved); its present is always `state`. */
   let history: History<GameState> = createHistory(state);
   let selected: number | null = null;
@@ -183,9 +197,10 @@ export function mountApp(
   const info = el("div", "info");
   const timer = el("span", "timer");
   timer.setAttribute("aria-label", "Time");
+  const best = el("span", "best");
   const status = el("p", "status");
   status.setAttribute("role", "status");
-  info.append(timer, status);
+  info.append(timer, best, status);
 
   const grid = el("div", "grid");
   grid.setAttribute("role", "grid");
@@ -234,8 +249,39 @@ export function mountApp(
     }
   }
 
+  function saveBestTimes(): void {
+    try {
+      storage?.setItem(BEST_TIMES_KEY, serializeBestTimes(bestTimes));
+    } catch {
+      // As in save(): best times just won't persist.
+    }
+  }
+
   function renderTimer(): void {
     timer.textContent = `⏱ ${formatTime(state.elapsed)}`;
+  }
+
+  function renderBest(): void {
+    const t = bestTimes[state.difficulty];
+    best.hidden = t === undefined;
+    best.textContent = t === undefined ? "" : `Best ${formatTime(t)}`;
+    best.title = `Best ${state.difficulty} time`;
+  }
+
+  /** Called once, on the move that solves the puzzle. */
+  function recordSolve(): void {
+    const time = formatTime(state.elapsed);
+    const result = recordTime(bestTimes, state.difficulty, state.elapsed);
+    if (result.isNewBest) {
+      bestTimes = result.best;
+      saveBestTimes();
+      solvedNote =
+        result.previous === undefined
+          ? `Solved in ${time}! 🎉 Your first ${state.difficulty} best time.`
+          : `Solved in ${time}! 🎉 New ${state.difficulty} best (was ${formatTime(result.previous)}).`;
+    } else {
+      solvedNote = `Solved in ${time}! 🎉 Best ${state.difficulty}: ${formatTime(result.previous ?? 0)}.`;
+    }
   }
 
   function renderCell(cell: HTMLButtonElement, i: number, v: number): void {
@@ -284,8 +330,11 @@ export function mountApp(
     undoButton.disabled = !canUndo(history) || solved;
     redoButton.disabled = !canRedo(history) || solved;
     renderTimer();
+    renderBest();
     app.classList.toggle("solved", solved);
-    status.textContent = solved ? "Solved! 🎉" : message;
+    status.textContent = solved
+      ? solvedNote || `Solved in ${formatTime(state.elapsed)}! 🎉`
+      : message;
     confirmBar.hidden = pending === null;
     if (pending !== null) {
       confirmText.textContent = `${pending.question} This puzzle, its notes and time will be lost.`;
@@ -310,10 +359,12 @@ export function mountApp(
 
   function commit(next: GameState): void {
     if (next === state) return;
+    const wasSolved = isComplete(state);
     history = pushHistory(history, next);
     state = next;
     message = "";
     pending = null;
+    if (!wasSolved && isComplete(state)) recordSolve();
     save();
     render();
   }
@@ -365,6 +416,7 @@ export function mountApp(
     pending = null;
     selected = null;
     message = note;
+    solvedNote = "";
     save();
     render();
   }
@@ -576,6 +628,7 @@ export function mountApp(
 
   return {
     getState: () => state,
+    getBestTimes: () => bestTimes,
     select,
     input,
     undo,
@@ -593,9 +646,9 @@ export function mountApp(
   };
 }
 
-function safeGet(storage: AppOptions["storage"]): string | null {
+function safeGet(storage: AppOptions["storage"], key: string): string | null {
   try {
-    return storage?.getItem(STORAGE_KEY) ?? null;
+    return storage?.getItem(key) ?? null;
   } catch {
     return null;
   }

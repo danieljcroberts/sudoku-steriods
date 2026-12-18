@@ -8,7 +8,7 @@ import {
   knownGame,
 } from "../core/fixtures";
 import { newGame, serializeGame } from "../core/game";
-import { type AppHandle, mountApp, STORAGE_KEY } from "./app";
+import { type AppHandle, BEST_TIMES_KEY, mountApp, STORAGE_KEY } from "./app";
 
 class MemoryStorage {
   data = new Map<string, string>();
@@ -324,6 +324,77 @@ describe("app", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  describe("best times", () => {
+    function solve(): void {
+      const solution = parseGrid(EASY_SOLUTION);
+      for (let i = 0; i < 81; i++) {
+        if (app.getState().givens[i] !== 0) continue;
+        app.select(i);
+        app.input(solution[i]!);
+      }
+    }
+    function remount(elapsed: number): void {
+      app.destroy();
+      storage.setItem(STORAGE_KEY, serializeGame({ ...knownGame(), elapsed }));
+      app = mountApp(root, { storage, nextSeed: () => 99 });
+    }
+    const status = () => root.querySelector(".status")!.textContent;
+    const best = () => root.querySelector<HTMLElement>(".best")!;
+
+    it("records the first solve as the best time and shows it", () => {
+      remount(125);
+      expect(best().hidden).toBe(true);
+      solve();
+      expect(status()).toMatch(/Solved in 2:05/);
+      expect(status()).toMatch(/first easy best/);
+      expect(app.getBestTimes()).toEqual({ easy: 125 });
+      expect(JSON.parse(storage.getItem(BEST_TIMES_KEY)!)).toEqual({
+        easy: 125,
+      });
+      expect(best().hidden).toBe(false);
+      expect(best().textContent).toBe("Best 2:05");
+    });
+
+    it("only replaces the best time with a faster solve", () => {
+      storage.setItem(BEST_TIMES_KEY, JSON.stringify({ easy: 100 }));
+      remount(150);
+      expect(best().textContent).toBe("Best 1:40");
+      solve();
+      expect(status()).toMatch(/Solved in 2:30! 🎉 Best easy: 1:40/);
+      expect(app.getBestTimes()).toEqual({ easy: 100 });
+
+      remount(90);
+      solve();
+      expect(status()).toMatch(/New easy best \(was 1:40\)/);
+      expect(app.getBestTimes()).toEqual({ easy: 90 });
+    });
+
+    it("keeps best times per difficulty", () => {
+      storage.setItem(BEST_TIMES_KEY, JSON.stringify({ hard: 600 }));
+      remount(10);
+      expect(best().hidden).toBe(true);
+      solve();
+      expect(app.getBestTimes()).toEqual({ easy: 10, hard: 600 });
+    });
+
+    it("does not record again when a solved game is reloaded", () => {
+      remount(50);
+      solve();
+      storage.setItem(BEST_TIMES_KEY, JSON.stringify({ easy: 20 }));
+      app.destroy();
+      app = mountApp(root, { storage, nextSeed: () => 99 });
+      expect(status()).toMatch(/Solved in 0:50/);
+      expect(app.getBestTimes()).toEqual({ easy: 20 });
+    });
+
+    it("ignores corrupt saved best times", () => {
+      storage.setItem(BEST_TIMES_KEY, "{oops");
+      remount(30);
+      solve();
+      expect(app.getBestTimes()).toEqual({ easy: 30 });
+    });
   });
 
   describe("sharing", () => {

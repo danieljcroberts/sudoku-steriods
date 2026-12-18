@@ -169,6 +169,13 @@ body {
   min-width: 4.5em;
 }
 
+.best {
+  font-variant-numeric: tabular-nums;
+  color: #64748b;
+  font-size: 0.85em;
+  white-space: nowrap;
+}
+
 .cell .notes {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
