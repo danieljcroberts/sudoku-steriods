@@ -37,6 +37,7 @@ src/main.ts entry point (mounts the app with window.localStorage)
 - `GameState` is immutable: `setCell`/`toggleNote`/`clearCell`/`addTime` return a new object, or the same object if nothing changed.
 - Pencil notes are `GameState.notes`: one bitmask per cell (bit d = digit d). Placing a digit clears that cell's notes and removes the digit from its peers' notes.
 - Undo history lives in the UI (a stack of previous `GameState`s, not saved). Undo keeps the current `elapsed` so it doesn't rewind the clock. The timer ticks once a second while the page is visible and the puzzle isn't solved.
+- "New game" asks first (an inline confirm bar, not `window.confirm`) when `hasProgress(state)` is true: any entry or pencil note on an unsolved puzzle. Escape, "Keep playing" or simply playing on dismisses it. `AppHandle.newGame` skips the prompt; `requestNewGame` is the button's behaviour.
 - The saved game lives in `localStorage` under `sudoku-steriods:game`. If you change the shape of `GameState`, update `deserializeGame` so that old or bad saves fall back to a new game rather than crashing. Optional fields added later (`notes`, `elapsed`) are defaulted when they're missing or invalid, so older saves keep working.
 - Keep dependencies minimal (dev-only so far: vite, typescript, vitest, jsdom, prettier). Commit `package-lock.json`.
 - TypeScript is v7 (the native compiler). `tsc --noEmit` is the type check, and Vite/Vitest do the transpiling.

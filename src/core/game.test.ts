@@ -5,6 +5,7 @@ import {
   clearCell,
   deserializeGame,
   formatTime,
+  hasProgress,
   isComplete,
   mistakes,
   newGame,
@@ -145,5 +146,16 @@ describe("game", () => {
     );
     expect(loaded?.notes).toEqual(new Array(81).fill(0));
     expect(loaded?.elapsed).toBe(0);
+  });
+
+  it("hasProgress is true only for entries or notes on an unsolved puzzle", () => {
+    const g = knownGame();
+    expect(hasProgress(g)).toBe(false);
+    expect(hasProgress(addTime(g, 30))).toBe(false);
+    expect(hasProgress(setCell(g, 2, 4))).toBe(true);
+    expect(hasProgress(toggleNote(g, 2, 4))).toBe(true);
+    expect(hasProgress(clearCell(setCell(g, 2, 4), 2))).toBe(false);
+    const solved = { ...g, values: [...g.solution] };
+    expect(hasProgress(solved)).toBe(false);
   });
 });
