@@ -1,4 +1,4 @@
-import { CELLS, type Grid, isValidGridShape } from "./board";
+import { CELLS, type Grid, isValidGridShape, PEERS } from "./board";
 import { type Difficulty, DIFFICULTIES, generatePuzzle } from "./generator";
 import { findConflicts, isSolved } from "./validate";
 
@@ -11,25 +11,101 @@ export interface GameState {
   solution: Grid;
   difficulty: Difficulty;
   seed: number;
+  /** Pencil notes per cell, as a bitmask: bit d (1-9) set = note d. */
+  notes: number[];
+  /** Seconds spent playing this puzzle. */
+  elapsed: number;
 }
+
+/** All valid note bits (1-9). */
+const NOTE_MASK = 0b11_1111_1110;
 
 export function newGame(difficulty: Difficulty, seed: number): GameState {
   const { puzzle, solution } = generatePuzzle(difficulty, seed);
-  return { givens: puzzle, values: [...puzzle], solution, difficulty, seed };
+  return {
+    givens: puzzle,
+    values: [...puzzle],
+    solution,
+    difficulty,
+    seed,
+    notes: new Array<number>(CELLS).fill(0),
+    elapsed: 0,
+  };
 }
 
 export function isGiven(state: GameState, i: number): boolean {
   return (state.givens[i] ?? 0) !== 0;
 }
 
-/** Set a cell to 1-9, or 0 to clear. Givens and out-of-range input are ignored. */
+function validIndex(i: number): boolean {
+  return Number.isInteger(i) && i >= 0 && i < CELLS;
+}
+
+/**
+ * Set a cell to 1-9, or 0 to clear. Givens and out-of-range input are ignored.
+ * Placing a digit clears that cell's notes and removes the digit from the
+ * notes of its peers (same row, column and box).
+ */
 export function setCell(state: GameState, i: number, value: number): GameState {
-  if (i < 0 || i >= CELLS || !Number.isInteger(value) || value < 0 || value > 9)
+  if (!validIndex(i) || !Number.isInteger(value) || value < 0 || value > 9)
     return state;
   if (isGiven(state, i) || state.values[i] === value) return state;
   const values = [...state.values];
   values[i] = value;
-  return { ...state, values };
+  let notes = state.notes;
+  if (value !== 0) {
+    notes = [...notes];
+    notes[i] = 0;
+    for (const p of PEERS[i]!) notes[p] = notes[p]! & ~(1 << value);
+  }
+  return { ...state, values, notes };
+}
+
+/** Toggle pencil note `digit` (1-9) on an empty, editable cell. */
+export function toggleNote(
+  state: GameState,
+  i: number,
+  digit: number,
+): GameState {
+  if (!validIndex(i) || !Number.isInteger(digit) || digit < 1 || digit > 9)
+    return state;
+  if (isGiven(state, i) || state.values[i] !== 0) return state;
+  const notes = [...state.notes];
+  notes[i] = notes[i]! ^ (1 << digit);
+  return { ...state, notes };
+}
+
+/** Digits (ascending) noted in cell i. */
+export function notesOf(state: GameState, i: number): number[] {
+  const out: number[] = [];
+  const mask = state.notes[i] ?? 0;
+  for (let d = 1; d <= 9; d++) if (mask & (1 << d)) out.push(d);
+  return out;
+}
+
+/** Erase a cell: its value if it has one, otherwise its notes. */
+export function clearCell(state: GameState, i: number): GameState {
+  if (!validIndex(i) || isGiven(state, i)) return state;
+  if (state.values[i] !== 0) return setCell(state, i, 0);
+  if (state.notes[i] === 0) return state;
+  const notes = [...state.notes];
+  notes[i] = 0;
+  return { ...state, notes };
+}
+
+/** Add whole seconds of play time. */
+export function addTime(state: GameState, seconds: number): GameState {
+  if (!Number.isFinite(seconds) || seconds <= 0) return state;
+  return { ...state, elapsed: state.elapsed + seconds };
+}
+
+/** Format seconds as m:ss, or h:mm:ss from one hour. */
+export function formatTime(seconds: number): string {
+  const total = Math.max(0, Math.floor(seconds));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = String(total % 60).padStart(2, "0");
+  return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
 }
 
 export function conflicts(state: GameState): Set<number> {
@@ -73,7 +149,28 @@ export function deserializeGame(text: string | null): GameState | null {
       const g = data.givens[i]!;
       if (g !== 0 && data.values[i] !== g) return null;
     }
-    return data as GameState;
+    // notes and elapsed were added after the first release: default them.
+    const notes =
+      Array.isArray(data.notes) &&
+      data.notes.length === CELLS &&
+      data.notes.every((n) => Number.isInteger(n) && (n & ~NOTE_MASK) === 0)
+        ? data.notes
+        : new Array<number>(CELLS).fill(0);
+    const elapsed =
+      typeof data.elapsed === "number" &&
+      Number.isFinite(data.elapsed) &&
+      data.elapsed >= 0
+        ? data.elapsed
+        : 0;
+    return {
+      givens: data.givens,
+      values: data.values,
+      solution: data.solution,
+      difficulty: data.difficulty as Difficulty,
+      seed: data.seed as number,
+      notes,
+      elapsed,
+    };
   } catch {
     return null;
   }

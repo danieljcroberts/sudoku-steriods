@@ -1,19 +1,26 @@
 import { CELLS, colOf, PEERS, rowOf } from "../core/board";
 import {
+  addTime,
+  clearCell,
   conflicts,
   deserializeGame,
+  formatTime,
   type GameState,
   isComplete,
   isGiven,
   mistakes,
   newGame,
+  notesOf,
   serializeGame,
   setCell,
+  toggleNote,
 } from "../core/game";
 import { type Difficulty, DIFFICULTIES } from "../core/generator";
 import { randomSeed } from "../core/random";
 
 export const STORAGE_KEY = "sudoku-steriods:game";
+/** Undo steps kept in memory (not saved). */
+const HISTORY_LIMIT = 200;
 
 export interface AppOptions {
   /** Where the current game is saved. Omit to disable saving. */
@@ -26,6 +33,8 @@ export interface AppHandle {
   getState(): GameState;
   select(i: number): void;
   input(value: number): void;
+  undo(): void;
+  setNotesMode(on: boolean): void;
   newGame(difficulty: Difficulty): void;
   destroy(): void;
 }
@@ -51,6 +60,8 @@ export function mountApp(
   let state = deserializeGame(safeGet(storage)) ?? newGame("easy", nextSeed());
   let selected: number | null = null;
   let message = "";
+  let notesMode = false;
+  let history: GameState[] = [];
 
   // --- Build DOM -----------------------------------------------------------
   root.replaceChildren();
@@ -70,8 +81,12 @@ export function mountApp(
   checkButton.type = "button";
   toolbar.append(difficultySelect, newButton, checkButton);
 
+  const info = el("div", "info");
+  const timer = el("span", "timer");
+  timer.setAttribute("aria-label", "Time");
   const status = el("p", "status");
   status.setAttribute("role", "status");
+  info.append(timer, status);
 
   const grid = el("div", "grid");
   grid.setAttribute("role", "grid");
@@ -94,13 +109,19 @@ export function mountApp(
     b.dataset.value = String(d);
     pad.append(b);
   }
-  const erase = el("button", "num erase", "⌫");
+
+  const actions = el("div", "actions");
+  const undoButton = el("button", "undo", "↶ Undo");
+  undoButton.type = "button";
+  const notesButton = el("button", "notes-toggle", "✎ Notes");
+  notesButton.type = "button";
+  const erase = el("button", "num erase", "⌫ Erase");
   erase.type = "button";
   erase.dataset.value = "0";
   erase.setAttribute("aria-label", "Erase");
-  pad.append(erase);
+  actions.append(undoButton, notesButton, erase);
 
-  app.append(toolbar, status, grid, pad);
+  app.append(toolbar, info, grid, pad, actions);
   root.append(app);
 
   // --- Behaviour -----------------------------------------------------------
@@ -110,6 +131,27 @@ export function mountApp(
     } catch {
       // Storage full or unavailable: the game still works, it just won't persist.
     }
+  }
+
+  function renderTimer(): void {
+    timer.textContent = `⏱ ${formatTime(state.elapsed)}`;
+  }
+
+  function renderCell(cell: HTMLButtonElement, i: number, v: number): void {
+    if (v !== 0) {
+      cell.textContent = String(v);
+      return;
+    }
+    const noted = notesOf(state, i);
+    if (noted.length === 0) {
+      cell.textContent = "";
+      return;
+    }
+    const box = el("span", "notes");
+    for (let d = 1; d <= 9; d++) {
+      box.append(el("span", undefined, noted.includes(d) ? String(d) : ""));
+    }
+    cell.replaceChildren(box);
   }
 
   function render(): void {
@@ -122,7 +164,7 @@ export function mountApp(
     for (let i = 0; i < CELLS; i++) {
       const v = state.values[i]!;
       const cell = cells[i]!;
-      cell.textContent = v === 0 ? "" : String(v);
+      renderCell(cell, i, v);
       cell.classList.toggle("given", isGiven(state, i));
       cell.classList.toggle("conflict", bad.has(i));
       cell.classList.toggle("selected", i === selected);
@@ -133,9 +175,13 @@ export function mountApp(
       );
       cell.setAttribute(
         "aria-label",
-        `Row ${rowOf(i) + 1}, column ${colOf(i) + 1}, ${v === 0 ? "empty" : v}${isGiven(state, i) ? ", given" : ""}`,
+        `Row ${rowOf(i) + 1}, column ${colOf(i) + 1}, ${describe(i, v)}`,
       );
     }
+    notesButton.setAttribute("aria-pressed", String(notesMode));
+    notesButton.classList.toggle("active", notesMode);
+    undoButton.disabled = history.length === 0 || solved;
+    renderTimer();
     app.classList.toggle("solved", solved);
     status.textContent = solved ? "Solved! 🎉" : message;
   }
@@ -147,18 +193,55 @@ export function mountApp(
     render();
   }
 
-  function input(value: number): void {
-    if (selected === null || isComplete(state)) return;
-    const next = setCell(state, selected, value);
+  function describe(i: number, v: number): string {
+    if (isGiven(state, i)) return `${v}, given`;
+    if (v !== 0) return String(v);
+    const noted = notesOf(state, i);
+    return noted.length ? `empty, notes ${noted.join(" ")}` : "empty";
+  }
+
+  function commit(next: GameState): void {
     if (next === state) return;
+    history.push(state);
+    if (history.length > HISTORY_LIMIT) history.shift();
     state = next;
     message = "";
     save();
     render();
   }
 
+  function input(value: number): void {
+    if (selected === null || isComplete(state)) return;
+    if (value === 0) commit(clearCell(state, selected));
+    else if (notesMode) commit(toggleNote(state, selected, value));
+    else commit(setCell(state, selected, value));
+  }
+
+  function undo(): void {
+    const prev = history.pop();
+    if (!prev || isComplete(state)) return;
+    // Undo the move, not the clock.
+    state = { ...prev, elapsed: state.elapsed };
+    message = "";
+    save();
+    render();
+  }
+
+  function setNotesMode(on: boolean): void {
+    notesMode = on;
+    render();
+  }
+
+  function tick(): void {
+    if (isComplete(state) || document.hidden) return;
+    state = addTime(state, 1);
+    save();
+    renderTimer();
+  }
+
   function startNewGame(difficulty: Difficulty): void {
     state = newGame(difficulty, nextSeed());
+    history = [];
     selected = null;
     message = "";
     save();
@@ -184,6 +267,9 @@ export function mountApp(
     const target = (e.target as HTMLElement).closest<HTMLElement>(".num");
     if (target?.dataset.value) input(Number(target.dataset.value));
   });
+  erase.addEventListener("click", () => input(0));
+  undoButton.addEventListener("click", undo);
+  notesButton.addEventListener("click", () => setNotesMode(!notesMode));
   newButton.addEventListener("click", () =>
     startNewGame(difficultySelect.value as Difficulty),
   );
@@ -191,7 +277,13 @@ export function mountApp(
 
   function onKey(e: KeyboardEvent): void {
     if (e.target instanceof HTMLSelectElement) return;
-    if (/^[1-9]$/.test(e.key)) input(Number(e.key));
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+      e.preventDefault();
+      undo();
+    } else if (e.ctrlKey || e.metaKey || e.altKey) return;
+    else if (/^[1-9]$/.test(e.key)) input(Number(e.key));
+    else if (e.key === "n" || e.key === "N") setNotesMode(!notesMode);
+    else if (e.key === "u" || e.key === "U") undo();
     else if (e.key === "Backspace" || e.key === "Delete" || e.key === "0")
       input(0);
     else if (e.key.startsWith("Arrow")) {
@@ -212,6 +304,7 @@ export function mountApp(
     }
   }
   document.addEventListener("keydown", onKey);
+  const timerId = setInterval(tick, 1000);
 
   save();
   render();
@@ -220,8 +313,11 @@ export function mountApp(
     getState: () => state,
     select,
     input,
+    undo,
+    setNotesMode,
     newGame: startNewGame,
     destroy: () => {
+      clearInterval(timerId);
       document.removeEventListener("keydown", onKey);
       root.replaceChildren();
     },

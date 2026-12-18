@@ -1,26 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { parseGrid } from "./board";
-import { EASY_PUZZLE, EASY_SOLUTION } from "./fixtures";
+import { knownGame } from "./fixtures";
 import {
+  addTime,
+  clearCell,
   deserializeGame,
-  type GameState,
+  formatTime,
   isComplete,
   mistakes,
   newGame,
+  notesOf,
   serializeGame,
   setCell,
+  toggleNote,
 } from "./game";
-
-function knownGame(): GameState {
-  const givens = parseGrid(EASY_PUZZLE);
-  return {
-    givens,
-    values: [...givens],
-    solution: parseGrid(EASY_SOLUTION),
-    difficulty: "easy",
-    seed: 0,
-  };
-}
 
 describe("game", () => {
   it("starts with values equal to givens", () => {
@@ -75,5 +67,83 @@ describe("game", () => {
     expect(
       deserializeGame(JSON.stringify({ ...g, difficulty: "insane" })),
     ).toBeNull();
+  });
+
+  it("starts with no notes and no time", () => {
+    const g = newGame("easy", 7);
+    expect(g.notes).toEqual(new Array(81).fill(0));
+    expect(g.elapsed).toBe(0);
+  });
+
+  it("toggles pencil notes on empty editable cells only", () => {
+    const g = knownGame();
+    let n = toggleNote(g, 2, 4);
+    n = toggleNote(n, 2, 1);
+    expect(notesOf(n, 2)).toEqual([1, 4]);
+    expect(notesOf(g, 2)).toEqual([]); // not mutated
+    expect(notesOf(toggleNote(n, 2, 4), 2)).toEqual([1]);
+    expect(toggleNote(g, 0, 1)).toBe(g); // given
+    expect(toggleNote(g, 2, 0)).toBe(g);
+    expect(toggleNote(g, 2, 10)).toBe(g);
+    const filled = setCell(g, 2, 4);
+    expect(toggleNote(filled, 2, 1)).toBe(filled);
+  });
+
+  it("placing a digit clears the cell's notes and that digit in peers", () => {
+    let g = knownGame();
+    g = toggleNote(g, 2, 4); // the cell itself
+    g = toggleNote(g, 2, 1);
+    g = toggleNote(g, 3, 4); // same row
+    g = toggleNote(g, 3, 2);
+    g = toggleNote(g, 20, 4); // same box (row 2, col 2)
+    g = toggleNote(g, 70, 4); // row 7, col 7: not a peer of 2
+    g = setCell(g, 2, 4);
+    expect(notesOf(g, 2)).toEqual([]);
+    expect(notesOf(g, 3)).toEqual([2]);
+    expect(notesOf(g, 20)).toEqual([]);
+    expect(notesOf(g, 70)).toEqual([4]);
+  });
+
+  it("clearCell erases the value first, then the notes", () => {
+    let g = knownGame();
+    g = toggleNote(g, 2, 7);
+    expect(notesOf(clearCell(g, 2), 2)).toEqual([]);
+    g = setCell(g, 3, 6);
+    expect(clearCell(g, 3).values[3]).toBe(0);
+    expect(clearCell(g, 0)).toBe(g); // given
+    const blank = knownGame();
+    expect(clearCell(blank, 2)).toBe(blank);
+  });
+
+  it("adds play time and formats it", () => {
+    const g = knownGame();
+    expect(addTime(g, 5).elapsed).toBe(5);
+    expect(addTime(g, 0)).toBe(g);
+    expect(addTime(g, Number.NaN)).toBe(g);
+    expect(formatTime(0)).toBe("0:00");
+    expect(formatTime(65)).toBe("1:05");
+    expect(formatTime(3600 + 62)).toBe("1:01:02");
+  });
+
+  it("round-trips notes and time through serialization", () => {
+    const g = addTime(toggleNote(knownGame(), 2, 4), 42);
+    expect(deserializeGame(serializeGame(g))).toEqual(g);
+  });
+
+  it("loads saves from before notes and the timer existed", () => {
+    const { notes: _n, elapsed: _e, ...old } = setCell(knownGame(), 2, 4);
+    const loaded = deserializeGame(JSON.stringify(old));
+    expect(loaded?.values[2]).toBe(4);
+    expect(loaded?.notes).toEqual(new Array(81).fill(0));
+    expect(loaded?.elapsed).toBe(0);
+  });
+
+  it("drops bad notes and time from a save instead of crashing", () => {
+    const g = knownGame();
+    const loaded = deserializeGame(
+      JSON.stringify({ ...g, notes: [1, 2, 3], elapsed: -5 }),
+    );
+    expect(loaded?.notes).toEqual(new Array(81).fill(0));
+    expect(loaded?.elapsed).toBe(0);
   });
 });

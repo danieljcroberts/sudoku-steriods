@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseGrid } from "../core/board";
-import { EASY_PUZZLE, EASY_SOLUTION } from "../core/fixtures";
-import { type GameState, serializeGame } from "../core/game";
+import { EASY_SOLUTION, knownGame } from "../core/fixtures";
+import { serializeGame } from "../core/game";
 import { type AppHandle, mountApp, STORAGE_KEY } from "./app";
 
 class MemoryStorage {
@@ -15,17 +15,6 @@ class MemoryStorage {
   }
 }
 
-function knownGame(): GameState {
-  const givens = parseGrid(EASY_PUZZLE);
-  return {
-    givens,
-    values: [...givens],
-    solution: parseGrid(EASY_SOLUTION),
-    difficulty: "easy",
-    seed: 0,
-  };
-}
-
 let root: HTMLElement;
 let app: AppHandle;
 let storage: MemoryStorage;
@@ -36,8 +25,11 @@ function cell(i: number): HTMLButtonElement {
 function padButton(v: number): HTMLButtonElement {
   return root.querySelector<HTMLButtonElement>(`.num[data-value="${v}"]`)!;
 }
-function key(k: string): void {
-  document.dispatchEvent(new KeyboardEvent("keydown", { key: k }));
+function key(k: string, init: KeyboardEventInit = {}): void {
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: k, ...init }));
+}
+function button(selector: string): HTMLButtonElement {
+  return root.querySelector<HTMLButtonElement>(selector)!;
 }
 
 beforeEach(() => {
@@ -139,5 +131,79 @@ describe("app", () => {
     app = mountApp(root, { storage, nextSeed: () => 5 });
     expect(app.getState().seed).toBe(5);
     expect(root.querySelectorAll(".cell")).toHaveLength(81);
+  });
+
+  it("adds pencil notes in notes mode and shows them in the cell", () => {
+    cell(2).click();
+    button(".notes-toggle").click();
+    expect(button(".notes-toggle").getAttribute("aria-pressed")).toBe("true");
+    padButton(1).click();
+    key("4");
+    expect(cell(2).querySelector(".notes")!.textContent).toBe("14");
+    expect(cell(2).getAttribute("aria-label")).toMatch(/notes 1 4/);
+    expect(app.getState().values[2]).toBe(0);
+    expect(JSON.parse(storage.getItem(STORAGE_KEY)!).notes[2]).toBe(
+      (1 << 1) | (1 << 4),
+    );
+    key("n"); // back to normal entry
+    key("4");
+    expect(cell(2).textContent).toBe("4");
+    expect(cell(2).querySelector(".notes")).toBeNull();
+  });
+
+  it("erase clears notes too", () => {
+    cell(2).click();
+    app.setNotesMode(true);
+    key("7");
+    button(".erase").click();
+    expect(cell(2).querySelector(".notes")).toBeNull();
+  });
+
+  it("undoes moves one at a time", () => {
+    expect(button(".undo").disabled).toBe(true);
+    cell(2).click();
+    key("4");
+    cell(3).click();
+    key("6");
+    button(".undo").click();
+    expect(cell(3).textContent).toBe("");
+    expect(cell(2).textContent).toBe("4");
+    key("z", { ctrlKey: true });
+    expect(cell(2).textContent).toBe("");
+    expect(button(".undo").disabled).toBe(true);
+    expect(JSON.parse(storage.getItem(STORAGE_KEY)!).values[2]).toBe(0);
+  });
+
+  it("undo restores notes removed by placing a digit", () => {
+    cell(3).click();
+    app.setNotesMode(true);
+    key("4");
+    app.setNotesMode(false);
+    cell(2).click();
+    key("4"); // same row: clears note 4 from cell 3
+    expect(cell(3).querySelector(".notes")).toBeNull();
+    app.undo();
+    expect(cell(3).querySelector(".notes")!.textContent).toBe("4");
+  });
+
+  it("counts play time, saves it, and stops when solved", () => {
+    app.destroy();
+    vi.useFakeTimers();
+    try {
+      app = mountApp(root, { storage, nextSeed: () => 1 });
+      expect(root.querySelector(".timer")!.textContent).toMatch(/0:00/);
+      vi.advanceTimersByTime(65_000);
+      expect(root.querySelector(".timer")!.textContent).toMatch(/1:05/);
+      expect(JSON.parse(storage.getItem(STORAGE_KEY)!).elapsed).toBe(65);
+      const solution = parseGrid(EASY_SOLUTION);
+      for (let i = 0; i < 81; i++) {
+        app.select(i);
+        app.input(solution[i]!);
+      }
+      vi.advanceTimersByTime(10_000);
+      expect(app.getState().elapsed).toBe(65);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
