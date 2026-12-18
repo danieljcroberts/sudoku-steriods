@@ -20,7 +20,8 @@ src/core/   pure game logic: no DOM, no window, no localStorage
   validate.ts   findConflicts / isSolved
   solver.ts     bitmask backtracking solver (MRV); countSolutions(limit) for uniqueness checks
   random.ts     seeded PRNG (mulberry32) + shuffle
-  generator.ts  generatePuzzle(difficulty, seed): full grid, then remove clues while the solution stays unique
+  rater.ts      ratePuzzle(grid, max?): human-style logic solver (singles .. swordfish), reports the hardest technique needed
+  generator.ts  generatePuzzle(difficulty, seed): full grid, then remove clues while the rater can still solve it; retry until the rating matches
   game.ts       immutable GameState (givens/values/solution) + save/load validation
   fixtures.ts   known puzzles for tests
 src/ui/     plain-DOM UI
@@ -57,7 +58,13 @@ src/main.ts entry point (mounts the app with window.localStorage)
 
 ## Difficulty
 
-The difficulty level is set only by the number of clues (`TARGET_CLUES`: easy 40, medium 32, hard 26). It doesn't yet use solving technique (there's a backlog idea for that).
+Difficulty is the hardest solving technique a puzzle needs (`src/core/rater.ts`, `TECHNIQUE_DIFFICULTY`):
+
+- easy: naked and hidden singles only (and at least `MIN_CLUES.easy` = 36 givens)
+- medium: also locked candidates, naked/hidden pairs and triples
+- hard: also X-wing, Y-wing, swordfish
+
+Every generated puzzle can be solved by these techniques without guessing, which also proves the solution is unique. The generator digs a random solved grid as far as logic of the chosen level allows, then keeps it only if it actually needs that level (about 1 in 8 attempts for hard, so a hard puzzle takes ~150 ms on a desktop). If you add a technique, add it to `STEPS` in order of difficulty and add a fixture puzzle that needs it to `rater.test.ts`.
 
 ## Deploy / Android (not set up yet)
 

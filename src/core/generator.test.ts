@@ -4,9 +4,10 @@ import {
   countClues,
   DIFFICULTIES,
   generatePuzzle,
-  TARGET_CLUES,
+  MIN_CLUES,
 } from "./generator";
 import { createRng, shuffle } from "./random";
+import { ratePuzzle } from "./rater";
 import { countSolutions } from "./solver";
 import { findConflicts, isSolved } from "./validate";
 
@@ -35,11 +36,16 @@ describe("generator", () => {
         puzzle.forEach((v, i) => {
           if (v !== 0) expect(v).toBe(solution[i]);
         });
-        const clues = countClues(puzzle);
-        expect(clues).toBeGreaterThanOrEqual(TARGET_CLUES[difficulty]);
-        // Hard may stop a few clues above target; easy/medium should hit it exactly.
-        if (difficulty !== "hard") expect(clues).toBe(TARGET_CLUES[difficulty]);
-        else expect(clues).toBeLessThanOrEqual(TARGET_CLUES.hard + 6);
+        expect(countClues(puzzle)).toBeGreaterThanOrEqual(
+          MIN_CLUES[difficulty],
+        );
+        if (difficulty === "easy")
+          expect(countClues(puzzle)).toBe(MIN_CLUES.easy);
+        // The hardest technique needed matches the difficulty, and logic alone
+        // reaches the stored solution.
+        const rating = ratePuzzle(puzzle);
+        expect(rating.difficulty).toBe(difficulty);
+        expect(serializeGrid(rating.grid)).toBe(serializeGrid(solution));
       });
     }
   }

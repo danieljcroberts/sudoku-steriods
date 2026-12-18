@@ -1,21 +1,29 @@
 import { CELLS, emptyGrid, type Grid } from "./board";
 import { createRng, type Rng, shuffle } from "./random";
-import { hasUniqueSolution, solve } from "./solver";
+import { ratePuzzle } from "./rater";
+import { solve } from "./solver";
 
 export type Difficulty = "easy" | "medium" | "hard";
 
 export const DIFFICULTIES: readonly Difficulty[] = ["easy", "medium", "hard"];
 
 /**
- * Target number of givens per difficulty. The generator stops removing clues
- * once it reaches the target; for "hard" it may stop a little above it if no
- * further clue can be removed without losing uniqueness.
+ * Fewest givens the generator leaves for each difficulty. Difficulty itself
+ * comes from the solving techniques a puzzle needs (see rater.ts); this floor
+ * just keeps easy puzzles from being long and sparse. Medium and hard dig as
+ * far as the techniques allow.
  */
-export const TARGET_CLUES: Record<Difficulty, number> = {
-  easy: 40,
-  medium: 32,
-  hard: 26,
+export const MIN_CLUES: Record<Difficulty, number> = {
+  easy: 36,
+  medium: 17,
+  hard: 17,
 };
+
+/**
+ * Attempts before giving up on an exact match. Each attempt takes a few ms
+ * and about 1 in 8 lands on "hard", so running out is practically impossible.
+ */
+const MAX_ATTEMPTS = 200;
 
 export interface Puzzle {
   puzzle: Grid;
@@ -32,26 +40,45 @@ export function generateSolvedGrid(rng: Rng): Grid {
 }
 
 /**
- * Generate a puzzle with exactly one solution. The same seed and difficulty
- * always give the same puzzle.
+ * Remove clues from a solved grid in random order, keeping each removal only
+ * if the puzzle can still be solved by logic no harder than `difficulty`.
+ * Logic never guesses, so a puzzle it can solve has exactly one solution.
  */
-export function generatePuzzle(difficulty: Difficulty, seed: number): Puzzle {
-  const rng = createRng(seed);
-  const solution = generateSolvedGrid(rng);
+function dig(solution: Grid, difficulty: Difficulty, rng: Rng): Grid {
   const puzzle = [...solution];
-  const target = TARGET_CLUES[difficulty];
   let clues = CELLS;
   for (const i of shuffle(
     Array.from({ length: CELLS }, (_, k) => k),
     rng,
   )) {
-    if (clues <= target) break;
+    if (clues <= MIN_CLUES[difficulty]) break;
     const saved = puzzle[i]!;
     puzzle[i] = 0;
-    if (hasUniqueSolution(puzzle)) clues--;
+    if (ratePuzzle(puzzle, difficulty).solved) clues--;
     else puzzle[i] = saved;
   }
-  return { puzzle, solution, difficulty, seed };
+  return puzzle;
+}
+
+/**
+ * Generate a puzzle with exactly one solution whose hardest required
+ * technique matches `difficulty`: singles only for easy, up to pairs/triples
+ * and locked candidates for medium, X-wing/Y-wing/swordfish for hard. The
+ * same seed and difficulty always give the same puzzle.
+ */
+export function generatePuzzle(difficulty: Difficulty, seed: number): Puzzle {
+  const rng = createRng(seed);
+  let fallback: { puzzle: Grid; solution: Grid } | null = null;
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+    const solution = generateSolvedGrid(rng);
+    const puzzle = dig(solution, difficulty, rng);
+    if (ratePuzzle(puzzle).difficulty === difficulty) {
+      return { puzzle, solution, difficulty, seed };
+    }
+    fallback ??= { puzzle, solution };
+  }
+  // Still unique and no harder than asked, just easier than intended.
+  return { ...fallback!, difficulty, seed };
 }
 
 export function countClues(grid: Grid): number {
