@@ -26,6 +26,11 @@ src/core/   pure game logic: no DOM, no window, no localStorage
 src/ui/     plain-DOM UI
   app.ts        mountApp(root, { storage, nextSeed }) returns a handle (used by tests)
   style.css     mobile-first layout
+src/pwa/    offline / installable (PWA) support
+  sw.ts         buildServiceWorker(files): pure generator of the service worker source
+  plugin.ts     Vite plugin that emits sw.js at build time; PUBLIC_ASSETS lists public/ files to precache
+  register.ts   registerServiceWorker(navigator), called from main.ts in production only
+public/     manifest.webmanifest + icons, copied as-is into the build
 src/main.ts entry point (mounts the app with window.localStorage)
 ```
 
@@ -41,6 +46,14 @@ src/main.ts entry point (mounts the app with window.localStorage)
 - The saved game lives in `localStorage` under `sudoku-steriods:game`. If you change the shape of `GameState`, update `deserializeGame` so that old or bad saves fall back to a new game rather than crashing. Optional fields added later (`notes`, `elapsed`) are defaulted when they're missing or invalid, so older saves keep working.
 - Keep dependencies minimal (dev-only so far: vite, typescript, vitest, jsdom, prettier). Commit `package-lock.json`.
 - TypeScript is v7 (the native compiler). `tsc --noEmit` is the type check, and Vite/Vitest do the transpiling.
+
+## PWA / offline
+
+- `sw.js` is generated at build time (no workbox/vite-plugin-pwa). It precaches every bundle file plus `PUBLIC_ASSETS`; the cache name is a hash of that list, so each deploy gets a fresh cache and old ones are deleted on activate.
+- Page loads are network first (online users always get the latest `index.html`) with the cached `index.html` as the offline fallback. Other requests are cache first (assets are content-hashed).
+- The service worker is not registered in `npm run dev`. To try offline mode, `npm run build && npm run preview`.
+- Adding a file to `public/` means adding it to `PUBLIC_ASSETS` (a test checks they match). All URLs in the manifest and service worker must stay relative.
+- Icons were drawn once with a throwaway PIL script; the SVG `public/icon.svg` is the same design.
 
 ## Difficulty
 
