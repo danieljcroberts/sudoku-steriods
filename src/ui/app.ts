@@ -28,14 +28,41 @@ import {
   undoHistory,
 } from "../core/history";
 import { randomSeed } from "../core/random";
+import {
+  gameFromSource,
+  parsePuzzleInput,
+  parseShareQuery,
+  type PuzzleSource,
+  samePuzzle,
+  shareQuery,
+} from "../core/share";
 
 export const STORAGE_KEY = "sudoku-steriods:game";
+/** URL query parameters that carry a shared puzzle. */
+const SHARE_PARAMS = ["p", "puzzle", "seed", "d", "difficulty"];
 
 export interface AppOptions {
   /** Where the current game is saved. Omit to disable saving. */
   storage?: Pick<Storage, "getItem" | "setItem">;
   /** Seed source for new games (injectable for tests). */
   nextSeed?: () => number;
+  /**
+   * The page URL. A shared puzzle in its query (`?p=...` or `?seed=..&d=..`)
+   * is opened on start, and share links are built from it.
+   */
+  url?: string;
+  /** Called with the page URL minus the shared puzzle once it has been read. */
+  replaceUrl?: (url: string) => void;
+  /** Where "Copy" puts the share link (navigator.clipboard in the browser). */
+  clipboard?: Pick<Clipboard, "writeText">;
+}
+
+/** A game waiting for the player to confirm it may replace the current one. */
+interface PendingGame {
+  question: string;
+  /** Difficulty to show in the picker meanwhile (for "New game"). */
+  difficulty?: Difficulty;
+  start: () => GameState;
 }
 
 export interface AppHandle {
@@ -49,6 +76,13 @@ export interface AppHandle {
   newGame(difficulty: Difficulty): void;
   /** What the "New game" button does: asks first if there is progress to lose. */
   requestNewGame(difficulty: Difficulty): void;
+  /** Link that opens the current puzzle. */
+  shareLink(): string;
+  /**
+   * Play a pasted puzzle string or share link (asking first if there is
+   * progress to lose). Returns an error message, or null on success.
+   */
+  openPuzzle(text: string): string | null;
   destroy(): void;
 }
 
@@ -69,6 +103,7 @@ export function mountApp(
 ): AppHandle {
   const { storage } = options;
   const nextSeed = options.nextSeed ?? randomSeed;
+  const pageUrl = options.url ?? "http://localhost/";
 
   let state = deserializeGame(safeGet(storage)) ?? newGame("easy", nextSeed());
   /** Undo/redo history (in memory, not saved); its present is always `state`. */
@@ -76,8 +111,8 @@ export function mountApp(
   let selected: number | null = null;
   let message = "";
   let notesMode = false;
-  /** Difficulty waiting for confirmation, or null when not asking. */
-  let pendingNewGame: Difficulty | null = null;
+  /** Game waiting for confirmation, or null when not asking. */
+  let pending: PendingGame | null = null;
 
   // --- Build DOM -----------------------------------------------------------
   root.replaceChildren();
@@ -95,7 +130,42 @@ export function mountApp(
   newButton.type = "button";
   const checkButton = el("button", "check", "Check");
   checkButton.type = "button";
-  toolbar.append(difficultySelect, newButton, checkButton);
+  const shareButton = el("button", "share-toggle", "Share");
+  shareButton.type = "button";
+  shareButton.setAttribute("aria-expanded", "false");
+  toolbar.append(difficultySelect, newButton, checkButton, shareButton);
+
+  const sharePanel = el("section", "share");
+  sharePanel.setAttribute("aria-label", "Share or enter a puzzle");
+  sharePanel.hidden = true;
+  const linkLabel = el("label", "share-label", "Link to this puzzle");
+  const linkRow = el("div", "share-row");
+  const linkInput = el("input", "share-link");
+  linkInput.readOnly = true;
+  linkInput.type = "url";
+  const copyButton = el("button", "share-copy", "Copy");
+  copyButton.type = "button";
+  linkRow.append(linkInput, copyButton);
+  linkLabel.append(linkRow);
+  const enterLabel = el(
+    "label",
+    "share-label",
+    "Play a puzzle: paste 81 digits (0 or . for blanks) or a link",
+  );
+  const enterInput = el("textarea", "share-input");
+  enterInput.rows = 3;
+  enterInput.spellcheck = false;
+  enterInput.autocapitalize = "off";
+  enterLabel.append(enterInput);
+  const shareMessage = el("p", "share-message");
+  shareMessage.setAttribute("role", "status");
+  const shareButtons = el("div", "share-buttons");
+  const closeShare = el("button", "share-close", "Close");
+  closeShare.type = "button";
+  const playButton = el("button", "share-play", "Play");
+  playButton.type = "button";
+  shareButtons.append(closeShare, playButton);
+  sharePanel.append(linkLabel, enterLabel, shareMessage, shareButtons);
 
   const confirmBar = el("div", "confirm");
   confirmBar.setAttribute("role", "alertdialog");
@@ -152,7 +222,7 @@ export function mountApp(
   erase.setAttribute("aria-label", "Erase");
   actions.append(undoButton, redoButton, notesButton, erase);
 
-  app.append(toolbar, confirmBar, info, grid, pad, actions);
+  app.append(toolbar, sharePanel, confirmBar, info, grid, pad, actions);
   root.append(app);
 
   // --- Behaviour -----------------------------------------------------------
@@ -186,7 +256,7 @@ export function mountApp(
   }
 
   function render(): void {
-    difficultySelect.value = pendingNewGame ?? state.difficulty;
+    difficultySelect.value = pending?.difficulty ?? state.difficulty;
     const bad = conflicts(state);
     const solved = isComplete(state);
     const peers =
@@ -216,17 +286,18 @@ export function mountApp(
     renderTimer();
     app.classList.toggle("solved", solved);
     status.textContent = solved ? "Solved! 🎉" : message;
-    confirmBar.hidden = pendingNewGame === null;
-    if (pendingNewGame !== null) {
-      confirmText.textContent = `Start a new ${pendingNewGame} game? This puzzle, its notes and time will be lost.`;
+    confirmBar.hidden = pending === null;
+    if (pending !== null) {
+      confirmText.textContent = `${pending.question} This puzzle, its notes and time will be lost.`;
     }
+    linkInput.value = shareLink();
   }
 
   function select(i: number): void {
     if (i < 0 || i >= CELLS) return;
     selected = i;
     message = "";
-    pendingNewGame = null;
+    pending = null;
     render();
   }
 
@@ -242,7 +313,7 @@ export function mountApp(
     history = pushHistory(history, next);
     state = next;
     message = "";
-    pendingNewGame = null;
+    pending = null;
     save();
     render();
   }
@@ -262,7 +333,7 @@ export function mountApp(
     state = { ...moved.present, elapsed: state.elapsed };
     history = replacePresent(moved, state);
     message = "";
-    pendingNewGame = null;
+    pending = null;
     save();
     render();
   }
@@ -288,34 +359,112 @@ export function mountApp(
     renderTimer();
   }
 
-  function startNewGame(difficulty: Difficulty): void {
-    state = newGame(difficulty, nextSeed());
+  function startGame(next: GameState, note = ""): void {
+    state = next;
     history = createHistory(state);
-    pendingNewGame = null;
+    pending = null;
     selected = null;
-    message = "";
+    message = note;
     save();
     render();
   }
 
-  function requestNewGame(difficulty: Difficulty): void {
+  function startNewGame(difficulty: Difficulty): void {
+    startGame(newGame(difficulty, nextSeed()));
+  }
+
+  /** Start `request` now, or ask first if there is progress to lose. */
+  function requestGame(request: PendingGame): void {
     if (!hasProgress(state)) {
-      startNewGame(difficulty);
+      startGame(request.start());
       return;
     }
-    pendingNewGame = difficulty;
+    pending = request;
     render();
     confirmNo.focus();
   }
 
+  function requestNewGame(difficulty: Difficulty): void {
+    requestGame({
+      question: `Start a new ${difficulty} game?`,
+      difficulty,
+      start: () => newGame(difficulty, nextSeed()),
+    });
+  }
+
   function confirmNewGame(): void {
-    if (pendingNewGame !== null) startNewGame(pendingNewGame);
+    if (pending !== null) startGame(pending.start());
   }
 
   function cancelNewGame(): void {
-    if (pendingNewGame === null) return;
-    pendingNewGame = null;
+    if (pending === null) return;
+    pending = null;
     render();
+  }
+
+  // --- Sharing -------------------------------------------------------------
+  function shareLink(): string {
+    return new URL(shareQuery(state), pageUrl).href;
+  }
+
+  /** Open a shared puzzle; returns an error message or null. */
+  function openSource(source: PuzzleSource): string | null {
+    let next: GameState;
+    try {
+      next = gameFromSource(source);
+    } catch (e) {
+      return errorText(e);
+    }
+    if (samePuzzle(next, state)) {
+      message = "You're already playing this puzzle.";
+      render();
+      return null;
+    }
+    requestGame({
+      question: `Play the shared ${next.difficulty} puzzle?`,
+      start: () => next,
+    });
+    return null;
+  }
+
+  function openPuzzle(text: string): string | null {
+    let source: PuzzleSource;
+    try {
+      source = parsePuzzleInput(text);
+    } catch (e) {
+      return errorText(e);
+    }
+    return openSource(source);
+  }
+
+  function setShareOpen(open: boolean): void {
+    sharePanel.hidden = !open;
+    shareButton.setAttribute("aria-expanded", String(open));
+    shareMessage.textContent = "";
+    if (open) linkInput.value = shareLink();
+  }
+
+  function playEntered(): void {
+    const error = openPuzzle(enterInput.value);
+    if (error) {
+      shareMessage.textContent = error;
+      return;
+    }
+    enterInput.value = "";
+    setShareOpen(false);
+  }
+
+  async function copyLink(): Promise<void> {
+    const link = shareLink();
+    try {
+      if (!options.clipboard) throw new Error("no clipboard");
+      await options.clipboard.writeText(link);
+      shareMessage.textContent = "Link copied.";
+    } catch {
+      linkInput.focus();
+      linkInput.select();
+      shareMessage.textContent = "Copy the selected link.";
+    }
   }
 
   function check(): void {
@@ -347,9 +496,21 @@ export function mountApp(
   confirmYes.addEventListener("click", confirmNewGame);
   confirmNo.addEventListener("click", cancelNewGame);
   checkButton.addEventListener("click", check);
+  shareButton.addEventListener("click", () =>
+    setShareOpen(sharePanel.hidden === true),
+  );
+  closeShare.addEventListener("click", () => setShareOpen(false));
+  playButton.addEventListener("click", playEntered);
+  copyButton.addEventListener("click", () => void copyLink());
 
   function onKey(e: KeyboardEvent): void {
-    if (e.target instanceof HTMLSelectElement) return;
+    // Let form fields (difficulty picker, share panel) have their keys.
+    if (
+      e.target instanceof HTMLSelectElement ||
+      e.target instanceof HTMLInputElement ||
+      e.target instanceof HTMLTextAreaElement
+    )
+      return;
     if (e.key === "Escape") {
       cancelNewGame();
       return;
@@ -391,6 +552,27 @@ export function mountApp(
 
   save();
   render();
+  openSharedFromUrl();
+
+  /** Open a puzzle passed in the page URL, then drop it from the URL. */
+  function openSharedFromUrl(): void {
+    const url = new URL(pageUrl);
+    let error: string | null;
+    try {
+      const source = parseShareQuery(url.search);
+      if (!source) return;
+      error = openSource(source);
+    } catch (e) {
+      error = errorText(e);
+    }
+    if (error) {
+      message = `Couldn't open the shared puzzle: ${error}`;
+      render();
+    }
+    // So a reload resumes the saved game instead of reopening the link.
+    for (const k of SHARE_PARAMS) url.searchParams.delete(k);
+    options.replaceUrl?.(url.href);
+  }
 
   return {
     getState: () => state,
@@ -401,6 +583,8 @@ export function mountApp(
     setNotesMode,
     newGame: startNewGame,
     requestNewGame,
+    shareLink,
+    openPuzzle,
     destroy: () => {
       clearInterval(timerId);
       document.removeEventListener("keydown", onKey);
@@ -415,4 +599,8 @@ function safeGet(storage: AppOptions["storage"]): string | null {
   } catch {
     return null;
   }
+}
+
+function errorText(e: unknown): string {
+  return e instanceof Error ? `${e.message}.` : String(e);
 }

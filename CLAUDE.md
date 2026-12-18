@@ -24,6 +24,7 @@ src/core/   pure game logic: no DOM, no window, no localStorage
   generator.ts  generatePuzzle(difficulty, seed): full grid, then remove clues while the rater can still solve it; retry until the rating matches
   history.ts    immutable undo/redo History<T> (past / present / future)
   game.ts       immutable GameState (givens/values/solution) + save/load validation
+  share.ts      share links (?p=<81 chars>, ?seed=N&d=hard) and pasted puzzles -> GameState
   fixtures.ts   known puzzles for tests
 src/ui/     plain-DOM UI
   app.ts        mountApp(root, { storage, nextSeed }) returns a handle (used by tests)
@@ -48,6 +49,14 @@ src/main.ts entry point (mounts the app with window.localStorage)
 - The saved game lives in `localStorage` under `sudoku-steriods:game`. If you change the shape of `GameState`, update `deserializeGame` so that old or bad saves fall back to a new game rather than crashing. Optional fields added later (`notes`, `elapsed`) are defaulted when they're missing or invalid, so older saves keep working.
 - Keep dependencies minimal (dev-only so far: vite, typescript, vitest, jsdom, prettier). Commit `package-lock.json`.
 - TypeScript is v7 (the native compiler). `tsc --noEmit` is the type check, and Vite/Vitest do the transpiling.
+
+## Sharing
+
+- "Share" opens a panel with a link to the current puzzle and a box to paste a puzzle (81 chars, `.`/`0` blank, whitespace ignored) or a link.
+- Share links always use the puzzle itself (`?p=...`), not the seed, so they survive generator changes. Seed links (`?seed=123&d=hard`, `d` defaults to easy) are accepted too.
+- A pasted/linked puzzle must have exactly one solution; its difficulty is `ratePuzzle`'s verdict, or "hard" if the rater can't solve it. Custom puzzles get `seed: 0`.
+- On start, `mountApp` reads `options.url`; a shared puzzle replaces the game (via the same confirm bar as "New game" when there is progress; kept as is when it's the puzzle already being played), then `replaceUrl` strips the share params so a reload resumes the saved game. Links are built relative to `options.url`, so they work under any sub-path.
+- The global keydown handler ignores events from inputs/textareas so typing a puzzle doesn't enter digits.
 
 ## PWA / offline
 
