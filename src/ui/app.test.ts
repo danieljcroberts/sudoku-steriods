@@ -125,6 +125,59 @@ describe("app", () => {
     expect(JSON.parse(storage.getItem(STORAGE_KEY)!).seed).toBe(99);
   });
 
+  it("asks before replacing a game with progress", () => {
+    const confirm = root.querySelector<HTMLElement>(".confirm")!;
+    cell(2).click();
+    padButton(4).click();
+    const before = app.getState();
+    root.querySelector<HTMLSelectElement>(".difficulty")!.value = "hard";
+    button(".new-game").click();
+    expect(app.getState()).toBe(before);
+    expect(confirm.hidden).toBe(false);
+    expect(confirm.textContent).toMatch(/hard/);
+
+    button(".confirm-no").click();
+    expect(confirm.hidden).toBe(true);
+    expect(app.getState()).toBe(before);
+    expect(cell(2).textContent).toBe("4");
+    // Cancelling puts the picker back to the current game's difficulty.
+    expect(root.querySelector<HTMLSelectElement>(".difficulty")!.value).toBe(
+      "easy",
+    );
+
+    root.querySelector<HTMLSelectElement>(".difficulty")!.value = "hard";
+    button(".new-game").click();
+    expect(confirm.hidden).toBe(false);
+    button(".confirm-yes").click();
+    expect(confirm.hidden).toBe(true);
+    expect(app.getState().seed).toBe(99);
+    expect(app.getState().difficulty).toBe("hard");
+    expect(JSON.parse(storage.getItem(STORAGE_KEY)!).seed).toBe(99);
+  });
+
+  it("counts pencil notes as progress and cancels the prompt with Escape", () => {
+    const confirm = root.querySelector<HTMLElement>(".confirm")!;
+    cell(2).click();
+    app.setNotesMode(true);
+    padButton(4).click();
+    button(".new-game").click();
+    expect(confirm.hidden).toBe(false);
+    key("Escape");
+    expect(confirm.hidden).toBe(true);
+    expect(app.getState().notes[2]).toBe(1 << 4);
+  });
+
+  it("dismisses the prompt when the player keeps playing", () => {
+    const confirm = root.querySelector<HTMLElement>(".confirm")!;
+    cell(2).click();
+    padButton(4).click();
+    button(".new-game").click();
+    expect(confirm.hidden).toBe(false);
+    cell(3).click();
+    expect(confirm.hidden).toBe(true);
+    expect(app.getState().values[2]).toBe(4);
+  });
+
   it("starts a fresh game when the save is corrupt", () => {
     app.destroy();
     storage.setItem(STORAGE_KEY, "garbage");

@@ -6,6 +6,7 @@ import {
   deserializeGame,
   formatTime,
   type GameState,
+  hasProgress,
   isComplete,
   isGiven,
   mistakes,
@@ -35,7 +36,10 @@ export interface AppHandle {
   input(value: number): void;
   undo(): void;
   setNotesMode(on: boolean): void;
+  /** Start a new game right away, without asking. */
   newGame(difficulty: Difficulty): void;
+  /** What the "New game" button does: asks first if there is progress to lose. */
+  requestNewGame(difficulty: Difficulty): void;
   destroy(): void;
 }
 
@@ -62,6 +66,8 @@ export function mountApp(
   let message = "";
   let notesMode = false;
   let history: GameState[] = [];
+  /** Difficulty waiting for confirmation, or null when not asking. */
+  let pendingNewGame: Difficulty | null = null;
 
   // --- Build DOM -----------------------------------------------------------
   root.replaceChildren();
@@ -80,6 +86,19 @@ export function mountApp(
   const checkButton = el("button", "check", "Check");
   checkButton.type = "button";
   toolbar.append(difficultySelect, newButton, checkButton);
+
+  const confirmBar = el("div", "confirm");
+  confirmBar.setAttribute("role", "alertdialog");
+  confirmBar.setAttribute("aria-label", "Start a new game?");
+  const confirmText = el("p", "confirm-text");
+  const confirmYes = el("button", "confirm-yes", "New game");
+  confirmYes.type = "button";
+  const confirmNo = el("button", "confirm-no", "Keep playing");
+  confirmNo.type = "button";
+  const confirmButtons = el("div", "confirm-buttons");
+  confirmButtons.append(confirmNo, confirmYes);
+  confirmBar.append(confirmText, confirmButtons);
+  confirmBar.hidden = true;
 
   const info = el("div", "info");
   const timer = el("span", "timer");
@@ -121,7 +140,7 @@ export function mountApp(
   erase.setAttribute("aria-label", "Erase");
   actions.append(undoButton, notesButton, erase);
 
-  app.append(toolbar, info, grid, pad, actions);
+  app.append(toolbar, confirmBar, info, grid, pad, actions);
   root.append(app);
 
   // --- Behaviour -----------------------------------------------------------
@@ -155,7 +174,7 @@ export function mountApp(
   }
 
   function render(): void {
-    difficultySelect.value = state.difficulty;
+    difficultySelect.value = pendingNewGame ?? state.difficulty;
     const bad = conflicts(state);
     const solved = isComplete(state);
     const peers =
@@ -184,12 +203,17 @@ export function mountApp(
     renderTimer();
     app.classList.toggle("solved", solved);
     status.textContent = solved ? "Solved! 🎉" : message;
+    confirmBar.hidden = pendingNewGame === null;
+    if (pendingNewGame !== null) {
+      confirmText.textContent = `Start a new ${pendingNewGame} game? This puzzle, its notes and time will be lost.`;
+    }
   }
 
   function select(i: number): void {
     if (i < 0 || i >= CELLS) return;
     selected = i;
     message = "";
+    pendingNewGame = null;
     render();
   }
 
@@ -206,6 +230,7 @@ export function mountApp(
     if (history.length > HISTORY_LIMIT) history.shift();
     state = next;
     message = "";
+    pendingNewGame = null;
     save();
     render();
   }
@@ -223,6 +248,7 @@ export function mountApp(
     // Undo the move, not the clock.
     state = { ...prev, elapsed: state.elapsed };
     message = "";
+    pendingNewGame = null;
     save();
     render();
   }
@@ -242,9 +268,30 @@ export function mountApp(
   function startNewGame(difficulty: Difficulty): void {
     state = newGame(difficulty, nextSeed());
     history = [];
+    pendingNewGame = null;
     selected = null;
     message = "";
     save();
+    render();
+  }
+
+  function requestNewGame(difficulty: Difficulty): void {
+    if (!hasProgress(state)) {
+      startNewGame(difficulty);
+      return;
+    }
+    pendingNewGame = difficulty;
+    render();
+    confirmNo.focus();
+  }
+
+  function confirmNewGame(): void {
+    if (pendingNewGame !== null) startNewGame(pendingNewGame);
+  }
+
+  function cancelNewGame(): void {
+    if (pendingNewGame === null) return;
+    pendingNewGame = null;
     render();
   }
 
@@ -271,12 +318,18 @@ export function mountApp(
   undoButton.addEventListener("click", undo);
   notesButton.addEventListener("click", () => setNotesMode(!notesMode));
   newButton.addEventListener("click", () =>
-    startNewGame(difficultySelect.value as Difficulty),
+    requestNewGame(difficultySelect.value as Difficulty),
   );
+  confirmYes.addEventListener("click", confirmNewGame);
+  confirmNo.addEventListener("click", cancelNewGame);
   checkButton.addEventListener("click", check);
 
   function onKey(e: KeyboardEvent): void {
     if (e.target instanceof HTMLSelectElement) return;
+    if (e.key === "Escape") {
+      cancelNewGame();
+      return;
+    }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
       e.preventDefault();
       undo();
@@ -316,6 +369,7 @@ export function mountApp(
     undo,
     setNotesMode,
     newGame: startNewGame,
+    requestNewGame,
     destroy: () => {
       clearInterval(timerId);
       document.removeEventListener("keydown", onKey);

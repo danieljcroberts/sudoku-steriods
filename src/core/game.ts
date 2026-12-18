@@ -116,6 +116,19 @@ export function isComplete(state: GameState): boolean {
   return isSolved(state.values);
 }
 
+/**
+ * True when the player has something to lose: an entry or a pencil note on an
+ * unsolved puzzle. Used to ask before replacing the game.
+ */
+export function hasProgress(state: GameState): boolean {
+  if (isComplete(state)) return false;
+  for (let i = 0; i < CELLS; i++) {
+    if (state.notes[i] !== 0) return true;
+    if (!isGiven(state, i) && state.values[i] !== 0) return true;
+  }
+  return false;
+}
+
 /** Cells the player filled that differ from the solution. */
 export function mistakes(state: GameState): number[] {
   const out: number[] = [];
