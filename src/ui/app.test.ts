@@ -244,6 +244,26 @@ describe("app", () => {
     expect(cell(3).querySelector(".notes")!.textContent).toBe("4");
   });
 
+  it("highlights notes that match the selected digit", () => {
+    cell(30).click();
+    app.setNotesMode(true);
+    key("5");
+    key("7");
+    app.setNotesMode(false);
+    const matches = () =>
+      [...cell(30).querySelectorAll(".notes .match")].map((n) => n.textContent);
+    expect(matches()).toEqual([]);
+    cell(0).click(); // given 5
+    expect(matches()).toEqual(["5"]);
+    cell(4).click(); // given 7
+    expect(matches()).toEqual(["7"]);
+    cell(1).click(); // given 3: not among the notes
+    expect(matches()).toEqual([]);
+    cell(2).click(); // empty cell
+    key("7"); // placing a 7 in row 0 highlights the note 7 too
+    expect(matches()).toEqual(["7"]);
+  });
+
   it("redoes undone moves, including pencil notes", () => {
     expect(button(".redo").disabled).toBe(true);
     cell(2).click();
