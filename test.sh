@@ -19,4 +19,10 @@ npx --no-install vitest run
 echo "== build"
 npx --no-install vite build --logLevel warn
 
+echo "== pwa"
+# The build must ship the manifest and a service worker that precaches the bundle.
+test -f dist/manifest.webmanifest
+grep -q '"./assets/index-' dist/sw.js
+grep -q 'rel="manifest"' dist/index.html
+
 echo "OK"
