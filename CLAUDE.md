@@ -1,0 +1,49 @@
+# CLAUDE.md — notes for agents working on sudoku-steriods
+
+A basic Sudoku game. Today it is a static TypeScript web app (Vite, no UI
+framework). The long-term goal is an Android app, made by wrapping this same
+web build with Capacitor (not set up yet).
+
+## Commands
+
+- `npm ci` (install from the committed lockfile)
+- `npm run dev`: dev server with hot reload
+- `./test.sh`: **the factory's test gate**. It runs the type check, the Prettier check, Vitest and the Vite build. It must pass before every merge and should stay fast (currently about 3s).
+- `npm run format`: fix formatting (run this if `./test.sh` fails at "format")
+- `npm run build`: static output in `dist/`, with a relative `base` so it works from any sub-path
+
+## Layout
+
+```
+src/core/   pure game logic: no DOM, no window, no localStorage
+  board.ts      Grid = number[81], 0 = empty; parse/serialize to the 81-char string; UNITS/PEERS
+  validate.ts   findConflicts / isSolved
+  solver.ts     bitmask backtracking solver (MRV); countSolutions(limit) for uniqueness checks
+  random.ts     seeded PRNG (mulberry32) + shuffle
+  generator.ts  generatePuzzle(difficulty, seed): full grid, then remove clues while the solution stays unique
+  game.ts       immutable GameState (givens/values/solution) + save/load validation
+  fixtures.ts   known puzzles for tests
+src/ui/     plain-DOM UI
+  app.ts        mountApp(root, { storage, nextSeed }) returns a handle (used by tests)
+  style.css     mobile-first layout
+src/main.ts entry point (mounts the app with window.localStorage)
+```
+
+## Rules
+
+- `src/core` must stay free of DOM and browser APIs so it can be unit-tested and reused (e.g. on Android). Inject browser things like storage and seeds into the UI.
+- Every new core function gets a test in the matching `*.test.ts`. UI behaviour gets a jsdom test in `src/ui/app.test.ts`. Add `// @vitest-environment jsdom` at the top of DOM tests.
+- Generator tests use fixed seeds, so keep them deterministic. Don't add tests that loop over many random puzzles, because that slows `./test.sh`.
+- `GameState` is immutable: `setCell` returns a new object, or the same object if nothing changed.
+- The saved game lives in `localStorage` under `sudoku-steriods:game`. If you change the shape of `GameState`, update `deserializeGame` so that old or bad saves fall back to a new game rather than crashing.
+- Keep dependencies minimal (dev-only so far: vite, typescript, vitest, jsdom, prettier). Commit `package-lock.json`.
+- TypeScript is v7 (the native compiler). `tsc --noEmit` is the type check, and Vite/Vitest do the transpiling.
+
+## Difficulty
+
+The difficulty level is set only by the number of clues (`TARGET_CLUES`: easy 40, medium 32, hard 26). It doesn't yet use solving technique (there's a backlog idea for that).
+
+## Deploy / Android (not set up yet)
+
+- Web: `dist/` is a static site. The recommended host is GitHub Pages (a Pages workflow that runs `npm ci && npm run build`).
+- Android: add `@capacitor/core` and `@capacitor/cli`, then `npx cap init` with webDir `dist`, then `npx cap add android`. Building the APK needs a JDK and the Android SDK, so do it in CI or a homelab container, not on the factory test runner.

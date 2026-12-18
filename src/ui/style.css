@@ -1,0 +1,149 @@
+:root {
+  --bg: #f8fafc;
+  --fg: #1f2937;
+  --line: #94a3b8;
+  --thick: #1f2937;
+  --given: #0f172a;
+  --entry: #2563eb;
+  --peer: #e2e8f0;
+  --same: #bfdbfe;
+  --selected: #93c5fd;
+  --conflict: #dc2626;
+  --conflict-bg: #fee2e2;
+  font-family:
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    Roboto,
+    sans-serif;
+  color: var(--fg);
+  background: var(--bg);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  display: flex;
+  justify-content: center;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+    env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+.app {
+  width: min(100vw, 480px);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.toolbar {
+  display: flex;
+  gap: 8px;
+}
+
+.toolbar select,
+.toolbar button {
+  flex: 1;
+  font-size: 1rem;
+  padding: 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: white;
+  color: var(--fg);
+}
+
+.status {
+  margin: 0;
+  min-height: 1.5em;
+  text-align: center;
+  font-weight: 600;
+}
+
+.solved .status {
+  color: #16a34a;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(9, 1fr);
+  aspect-ratio: 1;
+  border: 2px solid var(--thick);
+  background: white;
+}
+
+.cell {
+  aspect-ratio: 1;
+  border: 0;
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  background: white;
+  font-size: clamp(1rem, 5.5vw, 1.75rem);
+  color: var(--entry);
+  padding: 0;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.cell:nth-child(9n) {
+  border-right: 0;
+}
+
+.cell:nth-last-child(-n + 9) {
+  border-bottom: 0;
+}
+
+.cell.box-right {
+  border-right: 2px solid var(--thick);
+}
+
+.cell.box-bottom {
+  border-bottom: 2px solid var(--thick);
+}
+
+.cell.given {
+  color: var(--given);
+  font-weight: 700;
+}
+
+.cell.peer {
+  background: var(--peer);
+}
+
+.cell.same {
+  background: var(--same);
+}
+
+.cell.selected {
+  background: var(--selected);
+  outline: none;
+}
+
+.cell.conflict {
+  color: var(--conflict);
+  background: var(--conflict-bg);
+}
+
+.numpad {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 8px;
+}
+
+.num {
+  font-size: 1.5rem;
+  padding: 12px 0;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: white;
+  color: var(--fg);
+}
+
+.num:active,
+.toolbar button:active {
+  background: var(--peer);
+}
