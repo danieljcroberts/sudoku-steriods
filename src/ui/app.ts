@@ -17,11 +17,19 @@ import {
   toggleNote,
 } from "../core/game";
 import { type Difficulty, DIFFICULTIES } from "../core/generator";
+import {
+  canRedo,
+  canUndo,
+  createHistory,
+  type History,
+  pushHistory,
+  redoHistory,
+  replacePresent,
+  undoHistory,
+} from "../core/history";
 import { randomSeed } from "../core/random";
 
 export const STORAGE_KEY = "sudoku-steriods:game";
-/** Undo steps kept in memory (not saved). */
-const HISTORY_LIMIT = 200;
 
 export interface AppOptions {
   /** Where the current game is saved. Omit to disable saving. */
@@ -35,6 +43,7 @@ export interface AppHandle {
   select(i: number): void;
   input(value: number): void;
   undo(): void;
+  redo(): void;
   setNotesMode(on: boolean): void;
   /** Start a new game right away, without asking. */
   newGame(difficulty: Difficulty): void;
@@ -62,10 +71,11 @@ export function mountApp(
   const nextSeed = options.nextSeed ?? randomSeed;
 
   let state = deserializeGame(safeGet(storage)) ?? newGame("easy", nextSeed());
+  /** Undo/redo history (in memory, not saved); its present is always `state`. */
+  let history: History<GameState> = createHistory(state);
   let selected: number | null = null;
   let message = "";
   let notesMode = false;
-  let history: GameState[] = [];
   /** Difficulty waiting for confirmation, or null when not asking. */
   let pendingNewGame: Difficulty | null = null;
 
@@ -132,13 +142,15 @@ export function mountApp(
   const actions = el("div", "actions");
   const undoButton = el("button", "undo", "↶ Undo");
   undoButton.type = "button";
+  const redoButton = el("button", "redo", "↷ Redo");
+  redoButton.type = "button";
   const notesButton = el("button", "notes-toggle", "✎ Notes");
   notesButton.type = "button";
   const erase = el("button", "num erase", "⌫ Erase");
   erase.type = "button";
   erase.dataset.value = "0";
   erase.setAttribute("aria-label", "Erase");
-  actions.append(undoButton, notesButton, erase);
+  actions.append(undoButton, redoButton, notesButton, erase);
 
   app.append(toolbar, confirmBar, info, grid, pad, actions);
   root.append(app);
@@ -199,7 +211,8 @@ export function mountApp(
     }
     notesButton.setAttribute("aria-pressed", String(notesMode));
     notesButton.classList.toggle("active", notesMode);
-    undoButton.disabled = history.length === 0 || solved;
+    undoButton.disabled = !canUndo(history) || solved;
+    redoButton.disabled = !canRedo(history) || solved;
     renderTimer();
     app.classList.toggle("solved", solved);
     status.textContent = solved ? "Solved! 🎉" : message;
@@ -226,8 +239,7 @@ export function mountApp(
 
   function commit(next: GameState): void {
     if (next === state) return;
-    history.push(state);
-    if (history.length > HISTORY_LIMIT) history.shift();
+    history = pushHistory(history, next);
     state = next;
     message = "";
     pendingNewGame = null;
@@ -242,15 +254,25 @@ export function mountApp(
     else commit(setCell(state, selected, value));
   }
 
-  function undo(): void {
-    const prev = history.pop();
-    if (!prev || isComplete(state)) return;
-    // Undo the move, not the clock.
-    state = { ...prev, elapsed: state.elapsed };
+  /** Move through the history, keeping the clock where it is. */
+  function travel(step: (h: History<GameState>) => History<GameState>): void {
+    if (isComplete(state)) return;
+    const moved = step(history);
+    if (moved === history) return;
+    state = { ...moved.present, elapsed: state.elapsed };
+    history = replacePresent(moved, state);
     message = "";
     pendingNewGame = null;
     save();
     render();
+  }
+
+  function undo(): void {
+    travel(undoHistory);
+  }
+
+  function redo(): void {
+    travel(redoHistory);
   }
 
   function setNotesMode(on: boolean): void {
@@ -261,13 +283,14 @@ export function mountApp(
   function tick(): void {
     if (isComplete(state) || document.hidden) return;
     state = addTime(state, 1);
+    history = replacePresent(history, state);
     save();
     renderTimer();
   }
 
   function startNewGame(difficulty: Difficulty): void {
     state = newGame(difficulty, nextSeed());
-    history = [];
+    history = createHistory(state);
     pendingNewGame = null;
     selected = null;
     message = "";
@@ -316,6 +339,7 @@ export function mountApp(
   });
   erase.addEventListener("click", () => input(0));
   undoButton.addEventListener("click", undo);
+  redoButton.addEventListener("click", redo);
   notesButton.addEventListener("click", () => setNotesMode(!notesMode));
   newButton.addEventListener("click", () =>
     requestNewGame(difficultySelect.value as Difficulty),
@@ -330,13 +354,19 @@ export function mountApp(
       cancelNewGame();
       return;
     }
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+    const mod = e.ctrlKey || e.metaKey;
+    const k = e.key.toLowerCase();
+    if (mod && (k === "y" || (k === "z" && e.shiftKey))) {
+      e.preventDefault();
+      redo();
+    } else if (mod && k === "z") {
       e.preventDefault();
       undo();
     } else if (e.ctrlKey || e.metaKey || e.altKey) return;
     else if (/^[1-9]$/.test(e.key)) input(Number(e.key));
     else if (e.key === "n" || e.key === "N") setNotesMode(!notesMode);
     else if (e.key === "u" || e.key === "U") undo();
+    else if (e.key === "r" || e.key === "R") redo();
     else if (e.key === "Backspace" || e.key === "Delete" || e.key === "0")
       input(0);
     else if (e.key.startsWith("Arrow")) {
@@ -367,6 +397,7 @@ export function mountApp(
     select,
     input,
     undo,
+    redo,
     setNotesMode,
     newGame: startNewGame,
     requestNewGame,
