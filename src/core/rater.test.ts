@@ -1,0 +1,100 @@
+import { describe, expect, it } from "vitest";
+import { parseGrid, serializeGrid } from "./board";
+import {
+  EASY_PUZZLE,
+  EASY_SOLUTION,
+  HARD_PUZZLE,
+  HARD_SOLUTION,
+} from "./fixtures";
+import { ratePuzzle, type Technique, TECHNIQUE_DIFFICULTY } from "./rater";
+
+// Minimal puzzles (made by the backtracking generator, not the rater) whose
+// hardest required technique is the one named. Format: "puzzle solution".
+const NEEDS: [Technique, string][] = [
+  [
+    "hiddenSingle",
+    "1.5.2..7.6..4.7...9.285.4......8...5.18.....9.9......72.............1.9.....63... 145329876683417952972856431726984315318675249594132687231598764867241593459763128",
+  ],
+  [
+    "lockedCandidates",
+    "......481.8...5.....1...7..94.7.......76..5.2....5.3..523..4......93...8..6...... 652397481789145623431268795945723816317689542268451379523814967174936258896572134",
+  ],
+  [
+    "nakedPair",
+    ".569.....1...236.823.....9.....6..3.....31..4...5....99....5.8..4........27.46... 856917243179423658234658197482769531795231864613584729961375482548192376327846915",
+  ],
+  [
+    "hiddenPair",
+    "..57.6..37..3.........9.....4..23..8..6.59.4.8..4...........2.16.123........1..59 925746813764381925183592476547123698236859147819467532358974261691235784472618359",
+  ],
+  [
+    "hiddenTriple",
+    "....6...2....897...3..5.8.14........2...1.9.8..7....6....39......9.......18..74.. 874163592152489736936752841481976325263514978597238164645391287729845613318627459",
+  ],
+  [
+    "xWing",
+    "....82....4....3..........66......23..9...8....13..6.53..2.8..72.4.97..........1. 963182754148765392572934186657841923439526871821379645395218467214697538786453219",
+  ],
+  [
+    "yWing",
+    "......4...4....8.6.9...8.3.7.8.26.......8....6.54...2.........3...27...4..7.912.. 876913452143752896592648137738126549924587361615439728251864973389275614467391285",
+  ],
+  [
+    "swordfish",
+    "....17..49...4..2..2..96......8.1..7.6.....85..2......2....96..6..4...5..14.3.... 356217894971348526428596713549861237763924185182753469235179648697482351814635972",
+  ],
+];
+
+const EASIER = { easy: undefined, medium: "easy", hard: "medium" } as const;
+
+describe("ratePuzzle", () => {
+  it("rates a singles-only puzzle easy", () => {
+    const r = ratePuzzle(parseGrid(EASY_PUZZLE));
+    expect(r.solved).toBe(true);
+    expect(r.difficulty).toBe("easy");
+    expect(serializeGrid(r.grid)).toBe(EASY_SOLUTION);
+  });
+
+  for (const [technique, line] of NEEDS) {
+    it(`needs ${technique}`, () => {
+      const [puzzle, solution] = line.split(" ") as [string, string];
+      const grid = parseGrid(puzzle);
+      const r = ratePuzzle(grid);
+      expect(r.solved).toBe(true);
+      expect(serializeGrid(r.grid)).toBe(solution);
+      expect(r.hardest).toBe(technique);
+      expect(r.uses[technique]).toBeGreaterThan(0);
+      const difficulty = TECHNIQUE_DIFFICULTY[technique];
+      expect(r.difficulty).toBe(difficulty);
+      // Capped one level lower, the logic gets stuck without guessing wrong.
+      const easier = EASIER[difficulty];
+      if (easier) {
+        const capped = ratePuzzle(grid, easier);
+        expect(capped.solved).toBe(false);
+        expect(capped.difficulty).toBeNull();
+        capped.grid.forEach((v, i) => {
+          if (v !== 0) expect(v).toBe(Number(solution[i]));
+        });
+      }
+      // Does not modify its input.
+      expect(serializeGrid(grid)).toBe(puzzle);
+    });
+  }
+
+  it("gets stuck, but never wrong, on a puzzle beyond its techniques", () => {
+    const r = ratePuzzle(parseGrid(HARD_PUZZLE));
+    expect(r.solved).toBe(false);
+    expect(r.difficulty).toBeNull();
+    r.grid.forEach((v, i) => {
+      if (v !== 0) expect(v).toBe(Number(HARD_SOLUTION[i]));
+    });
+  });
+
+  it("does not solve puzzles with several solutions or bad givens", () => {
+    expect(ratePuzzle(new Array<number>(81).fill(0)).solved).toBe(false);
+    const bad = parseGrid(EASY_PUZZLE);
+    bad[2] = 5;
+    expect(ratePuzzle(bad).difficulty).toBeNull();
+    expect(ratePuzzle([1, 2, 3]).solved).toBe(false);
+  });
+});
