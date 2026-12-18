@@ -1,8 +1,13 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseGrid } from "../core/board";
-import { EASY_SOLUTION, knownGame } from "../core/fixtures";
-import { serializeGame } from "../core/game";
+import {
+  EASY_PUZZLE,
+  EASY_SOLUTION,
+  HARD_PUZZLE,
+  knownGame,
+} from "../core/fixtures";
+import { newGame, serializeGame } from "../core/game";
 import { type AppHandle, mountApp, STORAGE_KEY } from "./app";
 
 class MemoryStorage {
@@ -319,5 +324,137 @@ describe("app", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  describe("sharing", () => {
+    const BASE = "https://example.com/p/sudoku/";
+    const HARD = HARD_PUZZLE.replace(/\./g, "0");
+
+    function remount(url: string, extra = {}): string[] {
+      app.destroy();
+      const replaced: string[] = [];
+      app = mountApp(root, {
+        storage,
+        nextSeed: () => 1,
+        url,
+        replaceUrl: (u) => replaced.push(u),
+        ...extra,
+      });
+      return replaced;
+    }
+
+    it("builds a link to the current puzzle under the page's path", () => {
+      remount(`${BASE}?x=1#top`);
+      expect(app.shareLink()).toBe(`${BASE}?p=${EASY_PUZZLE}`);
+      button(".share-toggle").click();
+      const panel = root.querySelector<HTMLElement>(".share")!;
+      expect(panel.hidden).toBe(false);
+      expect(root.querySelector<HTMLInputElement>(".share-link")!.value).toBe(
+        app.shareLink(),
+      );
+      button(".share-close").click();
+      expect(panel.hidden).toBe(true);
+    });
+
+    it("copies the link to the clipboard", async () => {
+      const writeText = vi.fn(() => Promise.resolve());
+      remount(BASE, { clipboard: { writeText } });
+      button(".share-toggle").click();
+      button(".share-copy").click();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(writeText).toHaveBeenCalledWith(app.shareLink());
+      expect(root.querySelector(".share-message")!.textContent).toMatch(
+        /copied/,
+      );
+    });
+
+    it("opens a puzzle link on start and strips it from the URL", () => {
+      const replaced = remount(`${BASE}?p=${HARD}&x=1`);
+      expect(app.getState().givens).toEqual(parseGrid(HARD_PUZZLE));
+      expect(app.getState().difficulty).toBe("hard");
+      expect(replaced).toEqual([`${BASE}?x=1`]);
+      // The opened puzzle is saved, so a reload resumes it.
+      expect(JSON.parse(storage.getItem(STORAGE_KEY)!).givens).toEqual(
+        parseGrid(HARD_PUZZLE),
+      );
+    });
+
+    it("opens a seed link", () => {
+      remount(`${BASE}?seed=42&d=medium`);
+      const expected = newGame("medium", 42);
+      expect(app.getState().givens).toEqual(expected.givens);
+      expect(app.getState().seed).toBe(42);
+    });
+
+    it("keeps progress when the link is the puzzle being played", () => {
+      app.select(2);
+      app.input(4);
+      remount(`${BASE}?p=${EASY_PUZZLE}`);
+      expect(app.getState().values[2]).toBe(4);
+      expect(root.querySelector(".status")!.textContent).toMatch(/already/);
+    });
+
+    it("asks before a link replaces a game with progress", () => {
+      app.select(2);
+      app.input(4);
+      remount(`${BASE}?p=${HARD}`);
+      const confirm = root.querySelector<HTMLElement>(".confirm")!;
+      expect(confirm.hidden).toBe(false);
+      expect(confirm.textContent).toMatch(/shared hard puzzle/);
+      expect(app.getState().values[2]).toBe(4);
+      button(".confirm-yes").click();
+      expect(app.getState().givens).toEqual(parseGrid(HARD_PUZZLE));
+    });
+
+    it("reports a bad link and keeps the saved game", () => {
+      const replaced = remount(`${BASE}?p=123`);
+      expect(app.getState().givens).toEqual(parseGrid(EASY_PUZZLE));
+      expect(root.querySelector(".status")!.textContent).toMatch(
+        /Couldn't open.*81/,
+      );
+      expect(replaced).toEqual([BASE]);
+    });
+
+    it("leaves the URL alone when it has no puzzle", () => {
+      expect(remount(`${BASE}?x=1`)).toEqual([]);
+    });
+
+    it("plays a pasted puzzle from the panel", () => {
+      button(".share-toggle").click();
+      const input = root.querySelector<HTMLTextAreaElement>(".share-input")!;
+      const message = root.querySelector(".share-message")!;
+      input.value = "not a puzzle";
+      button(".share-play").click();
+      expect(message.textContent).toMatch(/81/);
+      input.value = ".".repeat(81);
+      button(".share-play").click();
+      expect(message.textContent).toMatch(/more than one solution/);
+      input.value = HARD_PUZZLE.match(/.{9}/g)!.join("\n");
+      button(".share-play").click();
+      expect(root.querySelector<HTMLElement>(".share")!.hidden).toBe(true);
+      expect(app.getState().givens).toEqual(parseGrid(HARD_PUZZLE));
+      expect(app.getState().elapsed).toBe(0);
+      expect(button(".undo").disabled).toBe(true);
+    });
+
+    it("does not treat typing in the panel as moves", () => {
+      button(".share-toggle").click();
+      app.select(2);
+      const input = root.querySelector<HTMLTextAreaElement>(".share-input")!;
+      input.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "4", bubbles: true }),
+      );
+      expect(app.getState().values[2]).toBe(0);
+    });
+
+    it("openPuzzle asks first when there is progress", () => {
+      app.select(2);
+      app.input(4);
+      expect(app.openPuzzle(`?seed=3&d=easy`)).toBeNull();
+      expect(root.querySelector<HTMLElement>(".confirm")!.hidden).toBe(false);
+      button(".confirm-no").click();
+      expect(app.getState().values[2]).toBe(4);
+    });
   });
 });

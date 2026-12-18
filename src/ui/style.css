@@ -50,11 +50,15 @@ body {
 .toolbar button {
   flex: 1;
   font-size: 1rem;
-  padding: 10px;
+  padding: 10px 6px;
   border-radius: 8px;
   border: 1px solid var(--line);
   background: white;
   color: var(--fg);
+}
+
+.toolbar .share-toggle[aria-expanded="true"] {
+  background: var(--peer);
 }
 
 .status {
@@ -237,5 +241,76 @@ body {
 .confirm-buttons .confirm-yes {
   background: var(--conflict);
   border-color: var(--conflict);
+  color: white;
+}
+
+.share {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: white;
+}
+
+.share[hidden] {
+  display: none;
+}
+
+.share-label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.9rem;
+  color: #475569;
+}
+
+.share-row {
+  display: flex;
+  gap: 8px;
+}
+
+.share-link,
+.share-input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  font-family: ui-monospace, monospace;
+  font-size: 0.85rem;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--fg);
+}
+
+.share-input {
+  resize: vertical;
+}
+
+.share-message {
+  margin: 0;
+  min-height: 1.2em;
+  font-size: 0.9rem;
+}
+
+.share-buttons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.share button {
+  font-size: 1rem;
+  padding: 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: white;
+  color: var(--fg);
+}
+
+.share .share-play {
+  background: var(--entry);
+  border-color: var(--entry);
   color: white;
 }
