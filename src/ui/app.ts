@@ -284,7 +284,12 @@ export function mountApp(
     }
   }
 
-  function renderCell(cell: HTMLButtonElement, i: number, v: number): void {
+  function renderCell(
+    cell: HTMLButtonElement,
+    i: number,
+    v: number,
+    highlight: number,
+  ): void {
     if (v !== 0) {
       cell.textContent = String(v);
       return;
@@ -296,7 +301,14 @@ export function mountApp(
     }
     const box = el("span", "notes");
     for (let d = 1; d <= 9; d++) {
-      box.append(el("span", undefined, noted.includes(d) ? String(d) : ""));
+      const has = noted.includes(d);
+      box.append(
+        el(
+          "span",
+          has && d === highlight ? "match" : undefined,
+          has ? String(d) : "",
+        ),
+      );
     }
     cell.replaceChildren(box);
   }
@@ -311,7 +323,7 @@ export function mountApp(
     for (let i = 0; i < CELLS; i++) {
       const v = state.values[i]!;
       const cell = cells[i]!;
-      renderCell(cell, i, v);
+      renderCell(cell, i, v, selectedValue);
       cell.classList.toggle("given", isGiven(state, i));
       cell.classList.toggle("conflict", bad.has(i));
       cell.classList.toggle("selected", i === selected);
