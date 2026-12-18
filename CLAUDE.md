@@ -22,6 +22,7 @@ src/core/   pure game logic: no DOM, no window, no localStorage
   random.ts     seeded PRNG (mulberry32) + shuffle
   rater.ts      ratePuzzle(grid, max?): human-style logic solver (singles .. swordfish), reports the hardest technique needed
   generator.ts  generatePuzzle(difficulty, seed): full grid, then remove clues while the rater can still solve it; retry until the rating matches
+  history.ts    immutable undo/redo History<T> (past / present / future)
   game.ts       immutable GameState (givens/values/solution) + save/load validation
   fixtures.ts   known puzzles for tests
 src/ui/     plain-DOM UI
@@ -42,7 +43,7 @@ src/main.ts entry point (mounts the app with window.localStorage)
 - Generator tests use fixed seeds, so keep them deterministic. Don't add tests that loop over many random puzzles, because that slows `./test.sh`.
 - `GameState` is immutable: `setCell`/`toggleNote`/`clearCell`/`addTime` return a new object, or the same object if nothing changed.
 - Pencil notes are `GameState.notes`: one bitmask per cell (bit d = digit d). Placing a digit clears that cell's notes and removes the digit from its peers' notes.
-- Undo history lives in the UI (a stack of previous `GameState`s, not saved). Undo keeps the current `elapsed` so it doesn't rewind the clock. The timer ticks once a second while the page is visible and the puzzle isn't solved.
+- Undo/redo history is a `History<GameState>` (`src/core/history.ts`) held by the UI, in memory only (not saved). A new move clears the redo stack. Undo and redo keep the current `elapsed` so they don't rewind the clock; clock ticks use `replacePresent` so they aren't undo steps. The timer ticks once a second while the page is visible and the puzzle isn't solved.
 - "New game" asks first (an inline confirm bar, not `window.confirm`) when `hasProgress(state)` is true: any entry or pencil note on an unsolved puzzle. Escape, "Keep playing" or simply playing on dismisses it. `AppHandle.newGame` skips the prompt; `requestNewGame` is the button's behaviour.
 - The saved game lives in `localStorage` under `sudoku-steriods:game`. If you change the shape of `GameState`, update `deserializeGame` so that old or bad saves fall back to a new game rather than crashing. Optional fields added later (`notes`, `elapsed`) are defaulted when they're missing or invalid, so older saves keep working.
 - Keep dependencies minimal (dev-only so far: vite, typescript, vitest, jsdom, prettier). Commit `package-lock.json`.

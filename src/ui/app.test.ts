@@ -239,6 +239,67 @@ describe("app", () => {
     expect(cell(3).querySelector(".notes")!.textContent).toBe("4");
   });
 
+  it("redoes undone moves, including pencil notes", () => {
+    expect(button(".redo").disabled).toBe(true);
+    cell(2).click();
+    key("4");
+    cell(3).click();
+    app.setNotesMode(true);
+    key("6");
+    key("u");
+    key("u");
+    expect(cell(2).textContent).toBe("");
+    expect(button(".redo").disabled).toBe(false);
+    button(".redo").click();
+    expect(cell(2).textContent).toBe("4");
+    key("y", { ctrlKey: true });
+    expect(cell(3).querySelector(".notes")!.textContent).toBe("6");
+    expect(button(".redo").disabled).toBe(true);
+    expect(JSON.parse(storage.getItem(STORAGE_KEY)!).notes[3]).toBe(1 << 6);
+    key("z", { ctrlKey: true });
+    key("Z", { ctrlKey: true, shiftKey: true });
+    expect(cell(3).querySelector(".notes")!.textContent).toBe("6");
+  });
+
+  it("a new move clears redo", () => {
+    cell(2).click();
+    key("4");
+    app.undo();
+    expect(button(".redo").disabled).toBe(false);
+    key("5");
+    expect(button(".redo").disabled).toBe(true);
+    app.redo();
+    expect(cell(2).textContent).toBe("5");
+  });
+
+  it("undo and redo do not rewind the clock", () => {
+    app.destroy();
+    vi.useFakeTimers();
+    try {
+      app = mountApp(root, { storage, nextSeed: () => 1 });
+      app.select(2);
+      app.input(4);
+      vi.advanceTimersByTime(30_000);
+      app.undo();
+      expect(app.getState().elapsed).toBe(30);
+      vi.advanceTimersByTime(5_000);
+      app.redo();
+      expect(app.getState().values[2]).toBe(4);
+      expect(app.getState().elapsed).toBe(35);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("new game clears undo and redo", () => {
+    cell(2).click();
+    key("4");
+    app.undo();
+    app.newGame("easy");
+    expect(button(".undo").disabled).toBe(true);
+    expect(button(".redo").disabled).toBe(true);
+  });
+
   it("counts play time, saves it, and stops when solved", () => {
     app.destroy();
     vi.useFakeTimers();
