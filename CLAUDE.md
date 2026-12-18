@@ -34,8 +34,10 @@ src/main.ts entry point (mounts the app with window.localStorage)
 - `src/core` must stay free of DOM and browser APIs so it can be unit-tested and reused (e.g. on Android). Inject browser things like storage and seeds into the UI.
 - Every new core function gets a test in the matching `*.test.ts`. UI behaviour gets a jsdom test in `src/ui/app.test.ts`. Add `// @vitest-environment jsdom` at the top of DOM tests.
 - Generator tests use fixed seeds, so keep them deterministic. Don't add tests that loop over many random puzzles, because that slows `./test.sh`.
-- `GameState` is immutable: `setCell` returns a new object, or the same object if nothing changed.
-- The saved game lives in `localStorage` under `sudoku-steriods:game`. If you change the shape of `GameState`, update `deserializeGame` so that old or bad saves fall back to a new game rather than crashing.
+- `GameState` is immutable: `setCell`/`toggleNote`/`clearCell`/`addTime` return a new object, or the same object if nothing changed.
+- Pencil notes are `GameState.notes`: one bitmask per cell (bit d = digit d). Placing a digit clears that cell's notes and removes the digit from its peers' notes.
+- Undo history lives in the UI (a stack of previous `GameState`s, not saved). Undo keeps the current `elapsed` so it doesn't rewind the clock. The timer ticks once a second while the page is visible and the puzzle isn't solved.
+- The saved game lives in `localStorage` under `sudoku-steriods:game`. If you change the shape of `GameState`, update `deserializeGame` so that old or bad saves fall back to a new game rather than crashing. Optional fields added later (`notes`, `elapsed`) are defaulted when they're missing or invalid, so older saves keep working.
 - Keep dependencies minimal (dev-only so far: vite, typescript, vitest, jsdom, prettier). Commit `package-lock.json`.
 - TypeScript is v7 (the native compiler). `tsc --noEmit` is the type check, and Vite/Vitest do the transpiling.
 

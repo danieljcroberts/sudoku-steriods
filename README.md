@@ -3,7 +3,8 @@
 A basic Sudoku game, built as a TypeScript web app that will later be wrapped as an Android app.
 
 Features: puzzles with exactly one solution at three difficulty levels, tap, number-pad or keyboard input,
-conflict highlighting, a "check" for mistakes, and auto-save of the current game.
+pencil notes, undo, a play timer, highlighting of the selected row/column/box, matching digits and conflicts,
+a "check" for mistakes, and auto-save of the current game (including notes and time).
 
 ## Run
 
@@ -14,6 +15,7 @@ npm run dev      # http://localhost:5173
 npm run build    # static site in dist/
 ```
 
-Keyboard: 1-9 to enter, Backspace/Delete/0 to erase, arrow keys to move.
+Keyboard: 1-9 to enter, Backspace/Delete/0 to erase, arrow keys to move, N to toggle notes mode,
+U or Ctrl/Cmd+Z to undo.
 
 See [CLAUDE.md](CLAUDE.md) for the code layout and conventions.
