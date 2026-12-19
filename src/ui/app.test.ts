@@ -2718,6 +2718,41 @@ describe("online daily leaderboard", () => {
     });
   });
 
+  it("posts an offline solve as soon as the connection returns", async () => {
+    mount();
+    await startDaily();
+    app.setOnlineEnabled(true);
+    playFor(200);
+    reachable = false;
+    solve();
+    await vi.waitFor(() =>
+      expect(status()).toMatch(/Offline: your time will be posted/),
+    );
+
+    reachable = true;
+    window.dispatchEvent(new Event("online"));
+    await vi.waitFor(() => expect(status()).toMatch(/🌐 #1 of 1 today\./));
+    expect(app.getOnline().pending).toBeNull();
+    expect(days.get(MONDAY)!.board(app.getOnline().id).you?.seconds).toBe(200);
+  });
+
+  it("stops listening for the connection once destroyed", async () => {
+    mount();
+    await startDaily();
+    app.setOnlineEnabled(true);
+    playFor(200);
+    reachable = false;
+    solve();
+    await vi.waitFor(() => expect(app.getOnline().pending).not.toBeNull());
+    app.destroy();
+    reachable = true;
+    requests = [];
+    window.dispatchEvent(new Event("online"));
+    await Promise.resolve();
+    expect(requests).toEqual([]);
+    mount();
+  });
+
   it("says so when the server refuses a time", async () => {
     mount();
     await startDaily();

@@ -3038,6 +3038,15 @@ export function mountApp(
     render();
   }
   document.addEventListener("visibilitychange", onVisibility);
+  /** Back online: post the solve that couldn't be sent (and get the ticket
+   * an offline daily start missed), as at mount. */
+  function onOnline(): void {
+    if (state.daily !== undefined && !isComplete(state))
+      ensureTicket(state.daily);
+    void postPending();
+  }
+  const view = root.ownerDocument.defaultView;
+  view?.addEventListener("online", onOnline);
   const timerId = setInterval(tick, 1000);
 
   applyTheme();
@@ -3131,6 +3140,7 @@ export function mountApp(
       clearTimeout(pressTimer);
       document.removeEventListener("keydown", onKey);
       document.removeEventListener("visibilitychange", onVisibility);
+      view?.removeEventListener("online", onOnline);
       root.replaceChildren();
     },
   };
