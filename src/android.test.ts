@@ -30,6 +30,22 @@ describe("Android (Capacitor) setup", () => {
     expect(workflow).not.toMatch(/\t/);
   });
 
+  it("bundles the status bar plugin so the bar follows the theme", () => {
+    // Installed --no-save, so cap sync needs it listed in package.json too.
+    expect(workflow).toContain("@capacitor/status-bar@9");
+    expect(workflow).toContain(
+      'npm pkg set "dependencies.@capacitor/status-bar=',
+    );
+    const statusBar = (
+      config.plugins as Record<string, Record<string, unknown>>
+    ).StatusBar;
+    // A solid bar on Android 14 and older, coloured by native-bars.ts.
+    expect(statusBar?.overlaysWebView).toBe(false);
+    expect(statusBar?.backgroundColor).toBe("#f8fafc");
+    // The plugin must not become a web dependency.
+    expect(packageJson).not.toContain("@capacitor/");
+  });
+
   it("CI workflow builds a signed release AAB when the keystore secrets are set", () => {
     expect(workflow).toContain("bundleRelease");
     expect(workflow).toContain("app-release.aab");

@@ -2,6 +2,7 @@ import "./ui/style.css";
 import { mountApp } from "./ui/app";
 import { type NativeHost, registerServiceWorker } from "./pwa/register";
 import { type GenerateFn, workerGenerator } from "./ui/generate";
+import { type NativeBarsHost, nativeStatusBar } from "./ui/native-bars";
 
 /** Puzzles are made in a Web Worker so the page never freezes on a hard one. */
 function createGenerator(): GenerateFn | undefined {
@@ -31,6 +32,8 @@ const app = root
           : undefined,
       reload: () => window.location.reload(),
       generate: createGenerator(),
+      // Inside the Android app only: theme-color metas don't reach its bar.
+      statusBar: nativeStatusBar(window as NativeBarsHost),
     })
   : null;
 

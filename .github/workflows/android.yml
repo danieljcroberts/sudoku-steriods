@@ -48,7 +48,10 @@ jobs:
 
       - name: Add Capacitor Android project
         run: |
-          npm install --no-save @capacitor/core@9 @capacitor/cli@9 @capacitor/android@9
+          npm install --no-save @capacitor/core@9 @capacitor/cli@9 @capacitor/android@9 @capacitor/status-bar@9
+          # cap sync only links plugins listed in package.json, so list the
+          # status bar plugin there (in this CI checkout only; never committed).
+          npm pkg set "dependencies.@capacitor/status-bar=^9.0.0"
           npx cap add android
           npx cap sync android
 
