@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseGrid } from "./board";
+import { parseGrid, serializeGrid } from "./board";
 import {
   EASY_PUZZLE,
   EASY_SOLUTION,
@@ -7,8 +7,11 @@ import {
   HARD_SOLUTION,
   knownGame,
 } from "./fixtures";
+import { dailyGame } from "./daily";
 import { newGame, setCell, toggleNote } from "./game";
 import {
+  dailyToClaim,
+  matchDaily,
   gameFromPuzzle,
   gameFromSource,
   parsePuzzleInput,
@@ -139,5 +142,69 @@ describe("share", () => {
     const other = newGame("medium", 42);
     const query = shareQuery(other) + progressQuery(knownGame()).slice(84);
     expect(() => gameFromSource(parseShareQuery(query)!)).toThrow(/match/);
+  });
+
+  describe("daily links", () => {
+    const DAY = "2026-12-21"; // a Monday: easy
+
+    it("tags a daily's links with its day, but not progress links", () => {
+      const g = dailyGame(DAY);
+      const p = serializeGrid(g.givens);
+      expect(shareQuery(g)).toBe(`?p=${p}&daily=${DAY}`);
+      expect(challengeQuery(g, { time: 90 })).toBe(
+        `?p=${p}&daily=${DAY}&vs=90`,
+      );
+      expect(progressQuery(g)).not.toMatch(/daily/);
+      expect(shareQuery(knownGame())).not.toMatch(/daily/);
+    });
+
+    it("reads the day with or without the grid", () => {
+      expect(parseShareQuery(`?daily=${DAY}`)).toEqual({
+        kind: "daily",
+        day: DAY,
+        daily: DAY,
+      });
+      const source = parseShareQuery(`?p=${EASY_PUZZLE}&daily=${DAY}&by=Dan`)!;
+      expect(source.kind).toBe("puzzle");
+      expect(source.daily).toBe(DAY);
+      expect(source.challenge).toEqual({ name: "Dan" });
+      expect(() => parseShareQuery("?daily=2026-02-30")).toThrow(/day/);
+      expect(() => parsePuzzleInput("daily=tomorrow")).toThrow(/day/);
+    });
+
+    it("plays an untagged daily link as the seeded puzzle", () => {
+      const g = gameFromSource({ kind: "daily", day: DAY });
+      expect(g.givens).toEqual(dailyGame(DAY).givens);
+      expect(g.daily).toBeUndefined();
+    });
+
+    it("claims the day only within a day of today, never for progress", () => {
+      const source = parseShareQuery(`?daily=${DAY}`)!;
+      expect(dailyToClaim(source, DAY)).toBe(DAY);
+      expect(dailyToClaim(source, "2026-12-20")).toBe(DAY);
+      expect(dailyToClaim(source, "2026-12-22")).toBe(DAY);
+      expect(dailyToClaim(source, "2026-12-23")).toBeNull();
+      expect(dailyToClaim(source, "2026-12-19")).toBeNull();
+      expect(dailyToClaim(parseShareQuery(`?p=${EASY_PUZZLE}`)!, DAY)).toBe(
+        null,
+      );
+      const withProgress = {
+        ...source,
+        progress: { values: [], notes: [], elapsed: 0 },
+      };
+      expect(dailyToClaim(withProgress, DAY)).toBeNull();
+    });
+
+    it("keeps the daily only when the shared grid matches", () => {
+      const daily = dailyGame(DAY);
+      const shared = gameFromPuzzle(daily.givens);
+      expect(matchDaily(shared, daily)).toBe(daily);
+      expect(matchDaily(null, daily, { name: "Dan" })).toEqual({
+        ...daily,
+        challenge: { name: "Dan" },
+      });
+      const other = knownGame();
+      expect(matchDaily(other, daily)).toBe(other);
+    });
   });
 });
