@@ -35,7 +35,19 @@ export const TECHNIQUE_DIFFICULTY: Record<Technique, Difficulty> = {
   swordfish: "hard",
 };
 
-const LEVEL: Record<Difficulty, number> = { easy: 0, medium: 1, hard: 2 };
+/**
+ * Puzzles that need only singles count as beginner (rather than easy) when
+ * they have at least this many givens.
+ */
+export const BEGINNER_CLUES = 45;
+
+const LEVEL: Record<Difficulty, number> = {
+  beginner: 0,
+  easy: 0,
+  medium: 1,
+  hard: 2,
+  expert: 3,
+};
 
 export interface Rating {
   /** True if the techniques alone filled the whole grid. */
@@ -46,7 +58,10 @@ export interface Rating {
   uses: Partial<Record<Technique, number>>;
   /** Hardest technique used, or null if none was needed. */
   hardest: Technique | null;
-  /** Difficulty of the hardest technique; null if the puzzle wasn't solved. */
+  /**
+   * Difficulty of the hardest technique (beginner/easy/medium/hard); null if
+   * the puzzle wasn't solved.
+   */
   difficulty: Difficulty | null;
 }
 
@@ -336,7 +351,7 @@ export function ratePuzzle(grid: Grid, maxDifficulty?: Difficulty): Rating {
       difficulty: null,
     };
   }
-  const limit = LEVEL[maxDifficulty ?? "hard"];
+  const limit = LEVEL[maxDifficulty ?? "expert"];
   const steps = STEPS.filter(([t]) => LEVEL[TECHNIQUE_DIFFICULTY[t]] <= limit);
   const b = new Board(grid);
   let hardest = -1;
@@ -354,6 +369,22 @@ export function ratePuzzle(grid: Grid, maxDifficulty?: Difficulty): Rating {
     grid: b.values,
     uses,
     hardest: top,
-    difficulty: solved ? (top ? TECHNIQUE_DIFFICULTY[top] : "easy") : null,
+    difficulty: solved ? singlesLevel(top, grid) : null,
   };
+}
+
+function singlesLevel(top: Technique | null, grid: Grid): Difficulty {
+  if (top && TECHNIQUE_DIFFICULTY[top] !== "easy") {
+    return TECHNIQUE_DIFFICULTY[top];
+  }
+  const clues = grid.filter((v) => v !== 0).length;
+  return clues >= BEGINNER_CLUES ? "beginner" : "easy";
+}
+
+/**
+ * Difficulty of a puzzle known to have exactly one solution: the rater's
+ * verdict, or "expert" when it needs more than the rater's techniques.
+ */
+export function rateDifficulty(grid: Grid): Difficulty {
+  return ratePuzzle(grid).difficulty ?? "expert";
 }

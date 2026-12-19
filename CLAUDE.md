@@ -21,7 +21,7 @@ src/core/   pure game logic: no DOM, no window, no localStorage
   solver.ts     bitmask backtracking solver (MRV); countSolutions(limit) for uniqueness checks
   random.ts     seeded PRNG (mulberry32) + shuffle
   rater.ts      ratePuzzle(grid, max?): human-style logic solver (singles .. swordfish), reports the hardest technique needed
-  generator.ts  generatePuzzle(difficulty, seed): full grid, then remove clues while the rater can still solve it; retry until the rating matches
+  generator.ts  DIFFICULTIES (beginner..expert); generatePuzzle(difficulty, seed): full grid, then remove clues while the rater can still solve it; retry until the rating matches
   history.ts    immutable undo/redo History<T> (past / present / future)
   game.ts       immutable GameState (givens/values/solution) + save/load validation
   records.ts    best (fastest) solve time per difficulty: recordTime + save/load
@@ -56,7 +56,7 @@ src/main.ts entry point (mounts the app with window.localStorage)
 
 - "Share" opens a panel with a link to the current puzzle and a box to paste a puzzle (81 chars, `.`/`0` blank, whitespace ignored) or a link.
 - Share links always use the puzzle itself (`?p=...`), not the seed, so they survive generator changes. Seed links (`?seed=123&d=hard`, `d` defaults to easy) are accepted too.
-- A pasted/linked puzzle must have exactly one solution; its difficulty is `ratePuzzle`'s verdict, or "hard" if the rater can't solve it. Custom puzzles get `seed: 0`.
+- A pasted/linked puzzle must have exactly one solution; its difficulty is `rateDifficulty` (the rater's verdict, or "expert" if the rater can't solve it). Custom puzzles get `seed: 0`.
 - On start, `mountApp` reads `options.url`; a shared puzzle replaces the game (via the same confirm bar as "New game" when there is progress; kept as is when it's the puzzle already being played), then `replaceUrl` strips the share params so a reload resumes the saved game. Links are built relative to `options.url`, so they work under any sub-path.
 - The global keydown handler ignores events from inputs/textareas so typing a puzzle doesn't enter digits.
 
@@ -72,11 +72,13 @@ src/main.ts entry point (mounts the app with window.localStorage)
 
 Difficulty is the hardest solving technique a puzzle needs (`src/core/rater.ts`, `TECHNIQUE_DIFFICULTY`):
 
+- beginner: naked and hidden singles only, with at least `BEGINNER_CLUES` = 45 givens (`rater.ts`; the rater calls a singles-only puzzle beginner rather than easy when it has that many)
 - easy: naked and hidden singles only (and at least `MIN_CLUES.easy` = 36 givens)
 - medium: also locked candidates, naked/hidden pairs and triples
 - hard: also X-wing, Y-wing, swordfish
+- expert: needs more than any technique the rater knows. `ratePuzzle` reports `difficulty: null` (unsolved) for these; `rateDifficulty(grid)` turns that into "expert" for puzzles already known to be unique (shared/pasted puzzles use it too).
 
-Every generated puzzle can be solved by these techniques without guessing, which also proves the solution is unique. The generator digs a random solved grid as far as logic of the chosen level allows, then keeps it only if it actually needs that level (about 1 in 8 attempts for hard, so a hard puzzle takes ~150 ms on a desktop). If you add a technique, add it to `STEPS` in order of difficulty and add a fixture puzzle that needs it to `rater.test.ts`.
+Every beginner..hard puzzle can be solved by these techniques without guessing, which also proves the solution is unique. Expert puzzles are dug with `countSolutions` instead (uniqueness only) and kept when the rater gets stuck, about 1 in 2 attempts (~40 ms). The generator digs a random solved grid as far as logic of the chosen level allows, then keeps it only if it actually needs that level (about 1 in 8 attempts for hard, so a hard puzzle takes ~150 ms on a desktop). If you add a technique, add it to `STEPS` in order of difficulty and add a fixture puzzle that needs it to `rater.test.ts`.
 
 ## Deploy / Android (not set up yet)
 

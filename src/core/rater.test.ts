@@ -6,7 +6,14 @@ import {
   HARD_PUZZLE,
   HARD_SOLUTION,
 } from "./fixtures";
-import { ratePuzzle, type Technique, TECHNIQUE_DIFFICULTY } from "./rater";
+import type { Difficulty } from "./generator";
+import {
+  BEGINNER_CLUES,
+  rateDifficulty,
+  ratePuzzle,
+  type Technique,
+  TECHNIQUE_DIFFICULTY,
+} from "./rater";
 
 // Minimal puzzles (made by the backtracking generator, not the rater) whose
 // hardest required technique is the one named. Format: "puzzle solution".
@@ -45,7 +52,10 @@ const NEEDS: [Technique, string][] = [
   ],
 ];
 
-const EASIER = { easy: undefined, medium: "easy", hard: "medium" } as const;
+const EASIER: Partial<Record<Difficulty, Difficulty>> = {
+  medium: "easy",
+  hard: "medium",
+};
 
 describe("ratePuzzle", () => {
   it("rates a singles-only puzzle easy", () => {
@@ -53,6 +63,27 @@ describe("ratePuzzle", () => {
     expect(r.solved).toBe(true);
     expect(r.difficulty).toBe("easy");
     expect(serializeGrid(r.grid)).toBe(EASY_SOLUTION);
+  });
+
+  it("rates a singles-only puzzle with many givens beginner", () => {
+    const grid = parseGrid(EASY_PUZZLE);
+    const solution = parseGrid(EASY_SOLUTION);
+    // Fill in blanks from the solution until it has BEGINNER_CLUES givens.
+    let clues = grid.filter((v) => v !== 0).length;
+    for (let i = 0; i < 81 && clues < BEGINNER_CLUES; i++) {
+      if (grid[i] === 0) {
+        grid[i] = solution[i]!;
+        clues++;
+      }
+    }
+    expect(ratePuzzle(grid).difficulty).toBe("beginner");
+    grid[grid.findIndex((v) => v !== 0)] = 0;
+    expect(ratePuzzle(grid).difficulty).toBe("easy");
+  });
+
+  it("rates unique puzzles beyond its techniques expert", () => {
+    expect(rateDifficulty(parseGrid(HARD_PUZZLE))).toBe("expert");
+    expect(rateDifficulty(parseGrid(EASY_PUZZLE))).toBe("easy");
   });
 
   for (const [technique, line] of NEEDS) {

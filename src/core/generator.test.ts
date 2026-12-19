@@ -7,7 +7,7 @@ import {
   MIN_CLUES,
 } from "./generator";
 import { createRng, shuffle } from "./random";
-import { ratePuzzle } from "./rater";
+import { BEGINNER_CLUES, rateDifficulty, ratePuzzle } from "./rater";
 import { countSolutions } from "./solver";
 import { findConflicts, isSolved } from "./validate";
 
@@ -39,16 +39,31 @@ describe("generator", () => {
         expect(countClues(puzzle)).toBeGreaterThanOrEqual(
           MIN_CLUES[difficulty],
         );
-        if (difficulty === "easy")
-          expect(countClues(puzzle)).toBe(MIN_CLUES.easy);
+        if (difficulty === "easy" || difficulty === "beginner")
+          expect(countClues(puzzle)).toBe(MIN_CLUES[difficulty]);
         // The hardest technique needed matches the difficulty, and logic alone
-        // reaches the stored solution.
+        // reaches the stored solution (except for expert, which needs more
+        // than the rater's techniques).
+        expect(rateDifficulty(puzzle)).toBe(difficulty);
         const rating = ratePuzzle(puzzle);
-        expect(rating.difficulty).toBe(difficulty);
-        expect(serializeGrid(rating.grid)).toBe(serializeGrid(solution));
+        expect(rating.solved).toBe(difficulty !== "expert");
+        if (rating.solved)
+          expect(serializeGrid(rating.grid)).toBe(serializeGrid(solution));
       });
     }
   }
+
+  it("lists the levels easiest first, with more clues on beginner", () => {
+    expect(DIFFICULTIES).toEqual([
+      "beginner",
+      "easy",
+      "medium",
+      "hard",
+      "expert",
+    ]);
+    expect(MIN_CLUES.beginner).toBe(BEGINNER_CLUES);
+    expect(MIN_CLUES.beginner).toBeGreaterThan(MIN_CLUES.easy);
+  });
 
   it("is reproducible from a seed", () => {
     const a = generatePuzzle("medium", 1234);
