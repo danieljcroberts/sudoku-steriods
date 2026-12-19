@@ -14,6 +14,33 @@ import { type Difficulty, DIFFICULTIES } from "./generator";
  *   content of one cell (`move`); the later move wins.
  */
 export type LiveMode = "race" | "coop";
+
+/**
+ * The live protocol's version. Bump it only for a change old code can't
+ * follow (a new message it would misread, a field it would reject): the site,
+ * installed apps and the relay update separately, so for a while old and new
+ * code meet. `setup`, `hello` and the server's `welcome` carry it as `v`;
+ * messages without one come from code older than the field: version 1.
+ */
+export const PROTOCOL_VERSION = 1;
+const MAX_VERSION = 999;
+
+/** The protocol version a message was sent with (1 when it has none). */
+export function versionOf(m: { v?: number }): number {
+  return m.v ?? 1;
+}
+
+/**
+ * How another player's (or the server's) version compares with ours: "newer"
+ * means this app needs updating, "older" that theirs does, null that they
+ * can play together.
+ */
+export function versionGap(
+  theirs: number,
+  ours = PROTOCOL_VERSION,
+): "newer" | "older" | null {
+  return theirs > ours ? "newer" : theirs < ours ? "older" : null;
+}
 export const LIVE_MODES: LiveMode[] = ["race", "coop"];
 
 /** First message in a room: the puzzle (and, for co-op, the board so far). */
@@ -27,12 +54,16 @@ export interface SetupMessage {
   /** Co-op only: the host's board and notes when the room was made. */
   values?: string;
   notes?: string;
+  /** Protocol version of the host's app (see PROTOCOL_VERSION). */
+  v?: number;
 }
 
 /** Who someone is. */
 export interface HelloMessage {
   type: "hello";
   name: string;
+  /** Protocol version of this player's app. */
+  v?: number;
 }
 
 /** Race: how far someone is. `solved` is their time once they finish. */
@@ -67,7 +98,13 @@ export type RelayedMessage = ClientMessage & { from: string; seq: number };
 export type ServerMessage =
   | RelayedMessage
   /** On connecting: everything needed to catch up, oldest first. */
-  | { type: "welcome"; log: RelayedMessage[]; online: string[] }
+  | {
+      type: "welcome";
+      log: RelayedMessage[];
+      online: string[];
+      /** The server's protocol version (missing from older servers). */
+      v?: number;
+    }
   | { type: "joined"; from: string }
   | { type: "left"; from: string };
 
@@ -178,12 +215,21 @@ export function parseClientMessage(data: unknown): ClientMessage | null {
         }
         out.notes = m.notes;
       }
+      if (m.v !== undefined) {
+        if (!isInt(m.v, 1, MAX_VERSION)) return null;
+        out.v = m.v;
+      }
       return out;
     }
-    case "hello":
-      return typeof m.name === "string"
-        ? { type: "hello", name: cleanName(m.name) }
-        : null;
+    case "hello": {
+      if (typeof m.name !== "string") return null;
+      const out: HelloMessage = { type: "hello", name: cleanName(m.name) };
+      if (m.v !== undefined) {
+        if (!isInt(m.v, 1, MAX_VERSION)) return null;
+        out.v = m.v;
+      }
+      return out;
+    }
     case "progress": {
       if (!isInt(m.filled, 0, CELLS)) return null;
       const out: ProgressMessage = { type: "progress", filled: m.filled };
@@ -236,7 +282,12 @@ export function parseServerMessage(text: string): ServerMessage | null {
       const parsed = parseRelayed(entry);
       if (parsed) log.push(parsed);
     }
-    return { type: "welcome", log, online: m.online.filter(isPlayerId) };
+    return {
+      type: "welcome",
+      log,
+      online: m.online.filter(isPlayerId),
+      ...(isInt(m.v, 1, MAX_VERSION) ? { v: m.v } : {}),
+    };
   }
   if (m.type === "joined" || m.type === "left") {
     return isPlayerId(m.from) ? { type: m.type, from: m.from } : null;
@@ -252,6 +303,7 @@ export function setupMessage(mode: LiveMode, state: GameState): SetupMessage {
     puzzle: digits(state.givens),
     difficulty: state.difficulty,
     seed: state.seed,
+    v: PROTOCOL_VERSION,
   };
   if (mode === "coop") {
     out.values = digits(state.values);

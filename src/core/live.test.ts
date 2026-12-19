@@ -16,6 +16,9 @@ import {
   parseRoomCode,
   parseServerMessage,
   setupMessage,
+  PROTOCOL_VERSION,
+  versionGap,
+  versionOf,
 } from "./live";
 
 const PUZZLE = EASY_PUZZLE.replace(/\./g, "0");
@@ -85,6 +88,8 @@ describe("live", () => {
       { type: "progress", filled: 82 },
       { type: "progress", filled: 3, solved: -1 },
       { type: "hello", name: 3 },
+      { type: "hello", name: "Dan", v: 0 },
+      { type: "hello", name: "Dan", v: "2" },
       { type: "cursor", cell: 1.5 },
       {
         type: "setup",
@@ -111,6 +116,34 @@ describe("live", () => {
     ]) {
       expect(parseClientMessage(bad)).toBeNull();
     }
+  });
+
+  it("carries the protocol version in hello, setup and welcome", () => {
+    expect(parseClientMessage({ type: "hello", name: "Dan", v: 3 })).toEqual({
+      type: "hello",
+      name: "Dan",
+      v: 3,
+    });
+    const setup = { ...setupMessage("race", knownGame()), v: 2 };
+    expect(parseClientMessage(setup)).toEqual(setup);
+    expect(parseClientMessage({ ...setup, v: -1 })).toBeNull();
+    const welcome = (v?: unknown) =>
+      parseServerMessage(
+        JSON.stringify({ type: "welcome", log: [], online: [], v }),
+      );
+    expect(welcome(2)).toEqual({ type: "welcome", log: [], online: [], v: 2 });
+    // An older server sends none; a bad one is ignored.
+    expect(welcome()).toEqual({ type: "welcome", log: [], online: [] });
+    expect(welcome("x")).toEqual({ type: "welcome", log: [], online: [] });
+  });
+
+  it("compares protocol versions, treating a missing one as 1", () => {
+    expect(versionOf({})).toBe(1);
+    expect(versionOf({ v: 4 })).toBe(4);
+    expect(versionGap(PROTOCOL_VERSION)).toBeNull();
+    expect(versionGap(PROTOCOL_VERSION + 1)).toBe("newer");
+    expect(versionGap(1, 2)).toBe("older");
+    expect(versionGap(versionOf({}), 1)).toBeNull();
   });
 
   it("parses server messages", () => {
@@ -149,6 +182,7 @@ describe("live", () => {
       puzzle: PUZZLE,
       difficulty: "easy",
       seed: 0,
+      v: PROTOCOL_VERSION,
     });
     const started = gameFromSetup(knownGame(), setup);
     expect(started.values).toEqual(parseGrid(EASY_PUZZLE));

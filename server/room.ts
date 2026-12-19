@@ -2,6 +2,7 @@ import {
   isPlayerId,
   MAX_MESSAGE,
   parseClientMessage,
+  PROTOCOL_VERSION,
   type RelayedMessage,
   type ServerMessage,
 } from "../src/core/live";
@@ -52,7 +53,12 @@ export class Room {
       ...moves,
     ].sort((a, b) => a.seq - b.seq);
     return {
-      welcome: send({ type: "welcome", log, online: [...this.online.keys()] }),
+      welcome: send({
+        type: "welcome",
+        log,
+        online: [...this.online.keys()],
+        v: PROTOCOL_VERSION,
+      }),
       joined: send({ type: "joined", from: id }),
     };
   }

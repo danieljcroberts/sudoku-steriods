@@ -21,7 +21,7 @@ import {
 import type { SocketLike } from "./live";
 import { Room } from "../../server/room";
 import { newKey, ScoreDay } from "../../server/scores";
-import { nextRoomCode } from "../core/live";
+import { nextRoomCode, PROTOCOL_VERSION, setupMessage } from "../core/live";
 import {
   type AppHandle,
   BEST_TIMES_KEY,
@@ -1848,6 +1848,91 @@ describe("live play", () => {
     expect(root.querySelector<HTMLElement>(".coop-modes")!.hidden).toBe(true);
     expect(root.querySelector<HTMLElement>(".live")!.hidden).toBe(true);
     expect(app.joinRoom("KXQB")).toMatch(/isn't switched on/);
+  });
+
+  describe("protocol versions", () => {
+    const NEWER = PROTOCOL_VERSION + 1;
+
+    /** A player on a newer app, talking to the room directly. */
+    async function futurePlayer(code: string, id = "zzzz9999") {
+      const socket = server.connect(`wss://live.test/room/${code}?id=${id}`);
+      await flush();
+      return (msg: object) => socket.send(JSON.stringify({ ...msg, v: NEWER }));
+    }
+
+    it("won't join a room opened with a newer app, and tells its host", async () => {
+      const send = await futurePlayer("KXQB");
+      send({ ...setupMessage("race", knownGame()) });
+      send({ type: "hello", name: "Kim" });
+      const f = mountFriend(`${BASE}?room=KXQB`);
+      await flush();
+      expect(f.getRoom()).toBeNull();
+      expect(statusOf(friendRoot)).toBe(
+        "Update the app to play live: room KXQB was opened with a newer version.",
+      );
+      // It said hello (with its version) on the way out, so the host knows.
+      const hello = server.relayed.map((t) => JSON.parse(t)).at(-1);
+      expect(hello).toMatchObject({ type: "hello", v: PROTOCOL_VERSION });
+    });
+
+    it("ignores a newer player who joins, and says why", async () => {
+      mountHost();
+      app.startRoom("race");
+      const code = app.getRoom()!.code;
+      await flush();
+      const send = await futurePlayer(code);
+      send({ type: "hello", name: "Kim" });
+      send({ type: "progress", filled: 50 });
+      await flush();
+      expect(app.getRoom()).toEqual({ code, mode: "race" });
+      expect(statusOf(root)).toBe(
+        "Kim has a newer version of the app. Update to play live together.",
+      );
+      // Still waiting: Kim doesn't count as a racer.
+      expect(leaders(root)).toEqual([
+        `Room ${code}: waiting for a friend to join…`,
+      ]);
+    });
+
+    it("leaves when the live server speaks a newer version", async () => {
+      app.destroy();
+      app = mountApp(root, {
+        storage,
+        nextSeed: () => 1,
+        liveServer: "wss://live.test",
+        random: () => 0.5,
+        createSocket: () => {
+          const socket: SocketLike = {
+            readyState: 0,
+            send: () => {},
+            close: () => {},
+            onopen: null,
+            onmessage: null,
+            onclose: null,
+            onerror: null,
+          };
+          queueMicrotask(() => {
+            (socket as { readyState: number }).readyState = 1;
+            socket.onopen?.(new Event("open"));
+            socket.onmessage?.({
+              data: JSON.stringify({
+                type: "welcome",
+                log: [],
+                online: [],
+                v: NEWER,
+              }),
+            } as MessageEvent);
+          });
+          return socket;
+        },
+      });
+      expect(app.joinRoom("ABCD")).toBeNull();
+      await flush();
+      expect(app.getRoom()).toBeNull();
+      expect(statusOf(root)).toBe(
+        "Update the app to play live: the live server has a newer version.",
+      );
+    });
   });
 
   it("races live, showing who is ahead by correct cells only", async () => {

@@ -73,11 +73,14 @@ import {
   newRoomCode,
   nextRoomCode,
   parseRoomCode,
+  PROTOCOL_VERSION,
   type Racer,
   type RelayedMessage,
   type ServerMessage,
   type SetupMessage,
   setupMessage,
+  versionGap,
+  versionOf,
 } from "../core/live";
 import {
   findHint,
@@ -234,6 +237,8 @@ interface LiveSession {
   rematchBy: string | null;
   /** This player gave up a lost race: the clock and the board stop. */
   gaveUp: boolean;
+  /** Players whose app speaks another protocol version: ignored. */
+  mismatched: Set<string>;
 }
 
 export interface AppOptions {
@@ -2246,6 +2251,7 @@ export function mountApp(
       peek: null,
       rematchBy: null,
       gaveUp: false,
+      mismatched: new Set(),
     };
     return s;
   }
@@ -2253,7 +2259,7 @@ export function mountApp(
   /** The other players we have heard from. */
   function others(s: LiveSession): string[] {
     return [...new Set([...s.names.keys(), ...s.progress.keys()])].filter(
-      (id) => id !== s.id,
+      (id) => id !== s.id && !s.mismatched.has(id),
     );
   }
 
@@ -2266,7 +2272,7 @@ export function mountApp(
   }
 
   function sendHello(s: LiveSession): void {
-    s.conn.send({ type: "hello", name: playerName });
+    s.conn.send({ type: "hello", name: playerName, v: PROTOCOL_VERSION });
   }
 
   function sendProgress(s: LiveSession): void {
@@ -2513,9 +2519,20 @@ export function mountApp(
 
   function onLiveMessage(s: LiveSession, m: ServerMessage): void {
     if (m.type === "welcome") {
+      const gap = versionGap(versionOf(m));
+      if (gap) {
+        // The relay speaks another version: nothing here would work right.
+        leaveRoom();
+        message =
+          gap === "newer"
+            ? "Update the app to play live: the live server has a newer version."
+            : "Live play is being updated. Try again in a few minutes.";
+        render();
+        return;
+      }
       s.online = new Set(m.online);
       for (const entry of m.log) onRelayed(s, entry, true);
-      if (!s.started && !s.setup && !s.rematch)
+      if (session === s && !s.started && !s.setup && !s.rematch)
         message = `Nobody has opened room ${s.room} yet. Check the code.`;
     } else if (m.type === "joined") {
       s.online.add(m.from);
@@ -2545,6 +2562,22 @@ export function mountApp(
     const fresh = m.seq > s.seq;
     s.seq = Math.max(s.seq, m.seq);
     if (m.from === s.id || session !== s) return;
+    if (m.type === "hello") {
+      const gap = versionGap(versionOf(m));
+      if (gap) {
+        if (!s.mismatched.has(m.from)) {
+          s.mismatched.add(m.from);
+          s.names.set(m.from, m.name);
+          const who = nameOf(s, m.from);
+          message =
+            gap === "newer"
+              ? `${who} has a newer version of the app. Update to play live together.`
+              : `${who} has an older version of the app and needs to update it to play live.`;
+        }
+        return;
+      }
+      s.mismatched.delete(m.from);
+    } else if (s.mismatched.has(m.from)) return;
     switch (m.type) {
       case "setup":
         receiveSetup(s, m);
@@ -2588,6 +2621,17 @@ export function mountApp(
 
   function receiveSetup(s: LiveSession, m: RelayedMessage & SetupMessage) {
     if (s.setup) return;
+    const gap = versionGap(versionOf(m));
+    if (gap) {
+      // Tell the host why we're going (they can't play with us either), then go.
+      sendHello(s);
+      leaveRoom();
+      message =
+        gap === "newer"
+          ? `Update the app to play live: room ${s.room} was opened with a newer version.`
+          : `Room ${s.room} was opened with an older version of the app. Ask your friend to update it.`;
+      return;
+    }
     s.setup = m;
     s.mode = m.mode;
     if (s.started) {
