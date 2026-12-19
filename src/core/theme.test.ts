@@ -1,8 +1,13 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
+import indexHtml from "../../index.html?raw";
+import { readFileSync } from "node:fs";
 import {
   DEFAULT_THEME,
   isTheme,
   parseTheme,
+  THEME_COLORS,
+  themeColors,
   THEME_LABELS,
   THEMES,
 } from "./theme";
@@ -25,5 +30,48 @@ describe("themes", () => {
     expect(parseTheme(undefined)).toBe("auto");
     expect(parseTheme("")).toBe("auto");
     expect(parseTheme("DARK")).toBe("auto");
+  });
+
+  it("gives the status bar colour for light and dark devices", () => {
+    expect(themeColors("auto")).toEqual({ light: "#f8fafc", dark: "#0f172a" });
+    expect(themeColors("sepia")).toEqual({
+      light: "#f4ecd8",
+      dark: "#f4ecd8",
+    });
+    expect(themeColors("contrast").dark).toBe("#000000");
+  });
+
+  it("uses each theme's page background as its status bar colour", () => {
+    // Read from disk: Vitest stubs CSS imports, even with ?raw.
+    const css = readFileSync("src/ui/style.css", "utf8"); // from the repo root
+    const named: Record<string, string> = {
+      black: "#000000",
+      white: "#ffffff",
+    };
+    const bgOf = (selector: string) => {
+      const start = css.indexOf(selector + " {");
+      expect(start).toBeGreaterThanOrEqual(0);
+      const bg = (/--bg:\s*([^;]+);/.exec(css.slice(start))?.[1] ?? "").trim();
+      return named[bg] ?? bg;
+    };
+    expect(bgOf(":root")).toBe(THEME_COLORS.light);
+    for (const t of ["dark", "sepia", "contrast"] as const) {
+      expect(bgOf(`:root[data-theme="${t}"]`)).toBe(THEME_COLORS[t]);
+    }
+  });
+
+  it("keeps index.html's status bar colours in sync", () => {
+    const doc = new DOMParser().parseFromString(indexHtml, "text/html");
+    const metas = [...doc.querySelectorAll('meta[name="theme-color"]')].map(
+      (m) => [m.getAttribute("media"), m.getAttribute("content")],
+    );
+    expect(metas).toEqual([
+      ["(prefers-color-scheme: light)", THEME_COLORS.light],
+      ["(prefers-color-scheme: dark)", THEME_COLORS.dark],
+    ]);
+    // The inline script that colours the bar before first paint.
+    for (const [t, color] of Object.entries(THEME_COLORS)) {
+      expect(indexHtml).toContain(`${t}: "${color}",`);
+    }
   });
 });

@@ -27,3 +27,27 @@ export function isTheme(value: unknown): value is Theme {
 export function parseTheme(saved: string | null | undefined): Theme {
   return isTheme(saved) ? saved : DEFAULT_THEME;
 }
+
+/**
+ * Status bar colour (`<meta name="theme-color">`) for each fixed theme: the
+ * theme's `--bg` in style.css, so the bar blends into the page. index.html
+ * repeats these in its inline script (a test keeps them in sync).
+ */
+export const THEME_COLORS: Record<Exclude<Theme, "auto">, string> = {
+  light: "#f8fafc",
+  dark: "#0f172a",
+  sepia: "#f4ecd8",
+  contrast: "#000000",
+};
+
+/**
+ * The status bar colour to use when the device is in light or dark mode. Only
+ * "auto" differs between the two; fixed themes use their colour for both.
+ */
+export function themeColors(theme: Theme): { light: string; dark: string } {
+  if (theme === "auto") {
+    return { light: THEME_COLORS.light, dark: THEME_COLORS.dark };
+  }
+  const color = THEME_COLORS[theme];
+  return { light: color, dark: color };
+}

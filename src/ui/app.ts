@@ -105,7 +105,13 @@ import {
   type SolveStats,
   statsFromLeaderboard,
 } from "../core/stats";
-import { parseTheme, type Theme, THEME_LABELS, THEMES } from "../core/theme";
+import {
+  parseTheme,
+  type Theme,
+  themeColors,
+  THEME_LABELS,
+  THEMES,
+} from "../core/theme";
 import { LiveConnection, type SocketFactory } from "./live";
 import { LIVE_SERVER } from "./live-config";
 import type { GenerateFn } from "./generate";
@@ -751,6 +757,15 @@ export function mountApp(
   function applyTheme(): void {
     themeRoot.dataset.theme = theme;
     themeSelect.value = theme;
+    // Phone status bar: index.html has one theme-color tag per device mode.
+    const colors = themeColors(theme);
+    const metas = themeRoot.ownerDocument.querySelectorAll<HTMLMetaElement>(
+      'meta[name="theme-color"]',
+    );
+    for (const meta of metas) {
+      const dark = (meta.media ?? "").includes("dark");
+      meta.content = dark ? colors.dark : colors.light;
+    }
   }
 
   function setTheme(next: Theme): void {
