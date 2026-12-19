@@ -1694,6 +1694,16 @@ describe("app", () => {
         dark.remove();
       }
     });
+
+    it("hands the status bar colours to the native app", () => {
+      const seen: { light: string; dark: string }[] = [];
+      app.destroy();
+      storage.setItem(THEME_KEY, "sepia");
+      app = mountApp(root, { storage, statusBar: (c) => seen.push(c) });
+      expect(seen).toEqual([{ light: "#f4ecd8", dark: "#f4ecd8" }]);
+      app.setTheme("auto");
+      expect(seen.at(-1)).toEqual({ light: "#f8fafc", dark: "#0f172a" });
+    });
   });
 });
 

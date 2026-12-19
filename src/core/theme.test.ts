@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import indexHtml from "../../index.html?raw";
 import css from "../ui/style.css?raw";
 import {
+  barStyle,
   DEFAULT_THEME,
   isTheme,
   parseTheme,
@@ -39,6 +40,16 @@ describe("themes", () => {
       dark: "#f4ecd8",
     });
     expect(themeColors("contrast").dark).toBe("#000000");
+  });
+
+  it("picks light icons for dark bars and dark icons for light bars", () => {
+    expect(barStyle(THEME_COLORS.light)).toBe("LIGHT");
+    expect(barStyle(THEME_COLORS.sepia)).toBe("LIGHT");
+    expect(barStyle(THEME_COLORS.dark)).toBe("DARK");
+    expect(barStyle(THEME_COLORS.contrast)).toBe("DARK");
+    expect(barStyle("#FFFFFF")).toBe("LIGHT");
+    expect(barStyle("#808080")).toBe("DARK");
+    expect(barStyle("red")).toBe("LIGHT");
   });
 
   it("uses each theme's page background as its status bar colour", () => {

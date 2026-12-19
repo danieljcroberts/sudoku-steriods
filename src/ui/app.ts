@@ -258,6 +258,12 @@ export interface AppOptions {
    * Defaults to the document's <html> element.
    */
   themeRoot?: HTMLElement;
+  /**
+   * Sets the phone's status bar natively (inside the Capacitor app, where the
+   * `theme-color` meta does nothing; see native-bars.ts). Called with the
+   * theme's colours for a light and a dark device whenever the theme applies.
+   */
+  statusBar?: (colors: { light: string; dark: string }) => void;
   /** Clock for leaderboard dates and the daily puzzle (injectable for tests). */
   now?: () => Date;
   /**
@@ -956,6 +962,7 @@ export function mountApp(
       const dark = (meta.media ?? "").includes("dark");
       meta.content = dark ? colors.dark : colors.light;
     }
+    options.statusBar?.(colors);
   }
 
   /** Pick what ✎ Fill does (saved), and label the button to match. */

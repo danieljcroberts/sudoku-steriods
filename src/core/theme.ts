@@ -51,3 +51,20 @@ export function themeColors(theme: Theme): { light: string; dark: string } {
   const color = THEME_COLORS[theme];
   return { light: color, dark: color };
 }
+
+/**
+ * Icon style for a system bar drawn in `color` (#rrggbb), in Capacitor's
+ * naming: "DARK" means light icons for a dark bar, "LIGHT" dark icons for a
+ * light bar. Uses relative luminance, like Android's own check.
+ */
+export function barStyle(color: string): "DARK" | "LIGHT" {
+  const hex = /^#?([0-9a-f]{6})$/i.exec(color.trim())?.[1];
+  if (!hex) return "LIGHT";
+  const channel = (i: number) => {
+    const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  const luminance =
+    0.2126 * channel(0) + 0.7152 * channel(2) + 0.0722 * channel(4);
+  return luminance > 0.5 ? "LIGHT" : "DARK";
+}
