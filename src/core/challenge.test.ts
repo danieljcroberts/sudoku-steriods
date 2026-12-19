@@ -33,6 +33,13 @@ describe("challenge", () => {
     expect(parseChallenge(q("vs=90"))).toEqual({ time: 90 });
     expect(parseChallenge(q("by=%20Sam%20"))).toEqual({ name: "Sam" });
     expect(parseChallenge(q("p=1"))).toBeNull();
+    expect(parseChallenge(q("by=Dan&f=41"))).toEqual({
+      name: "Dan",
+      filled: 41,
+    });
+    expect(parseChallenge(q("f=81"))).toEqual({ filled: 81 });
+    expect(() => parseChallenge(q("f=82"))).toThrow(/cell count/);
+    expect(() => parseChallenge(q("f=-1"))).toThrow(/cell count/);
     expect(parseChallenge(q("by=%20&vs="))).toBeNull();
     expect(() => parseChallenge(q("vs=-3"))).toThrow(/time/);
     expect(() => parseChallenge(q("vs=1.5"))).toThrow(/time/);
@@ -116,5 +123,12 @@ describe("challenge", () => {
     expect(validChallenge({ time: 1.5, name: "Jo" })).toEqual({ name: "Jo" });
     expect(validChallenge("x")).toBeUndefined();
     expect(validChallenge(null)).toBeUndefined();
+  });
+
+  it("carries the sender's filled count in race links", () => {
+    expect(challengeParams({ name: "Dan", filled: 41 })).toBe("&by=Dan&f=41");
+    expect(challengeParams({ filled: 99 })).toBe("");
+    expect(validChallenge({ filled: 41 })).toEqual({ filled: 41 });
+    expect(validChallenge({ filled: 82, name: "x" })).toEqual({ name: "x" });
   });
 });

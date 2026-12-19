@@ -1,4 +1,4 @@
-import { CELLS, colOf, PEERS, rowOf } from "../core/board";
+import { CELLS, colOf, parseGrid, PEERS, rowOf } from "../core/board";
 import {
   type Challenge,
   cleanName,
@@ -29,6 +29,7 @@ import {
   canUndo,
   createHistory,
   type History,
+  mapHistory,
   pushHistory,
   redoHistory,
   replacePresent,
@@ -41,6 +42,25 @@ import {
   leaderboardFromBestTimes,
   serializeLeaderboard,
 } from "../core/leaderboard";
+import {
+  applyMove,
+  diffMoves,
+  filledCount,
+  gameFromSetup,
+  isPlayerId,
+  leaderOf,
+  LIVE_MODES,
+  type LiveMode,
+  type MoveMessage,
+  newPlayerId,
+  newRoomCode,
+  parseRoomCode,
+  type Racer,
+  type RelayedMessage,
+  type ServerMessage,
+  type SetupMessage,
+  setupMessage,
+} from "../core/live";
 import { randomSeed } from "../core/random";
 import {
   type BestTimes,
@@ -50,6 +70,7 @@ import {
 } from "../core/records";
 import {
   challengeQuery,
+  gameFromPuzzle,
   gameFromSource,
   parsePuzzleInput,
   parseShareQuery,
@@ -60,6 +81,8 @@ import {
   shareQuery,
 } from "../core/share";
 import { parseTheme, type Theme, THEME_LABELS, THEMES } from "../core/theme";
+import { LiveConnection, type SocketFactory } from "./live";
+import { LIVE_SERVER } from "./live-config";
 
 export const STORAGE_KEY = "sudoku-steriods:game";
 /** Fastest solve per difficulty (see core/records.ts). */
@@ -70,6 +93,8 @@ export const LEADERBOARD_KEY = "sudoku-steriods:leaderboard";
 export const THEME_KEY = "sudoku-steriods:theme";
 /** The player's name for challenge links (optional). */
 export const NAME_KEY = "sudoku-steriods:name";
+/** The live room being played in, so a reload rejoins it. */
+export const LIVE_KEY = "sudoku-steriods:live";
 
 /** What the link in the Share panel carries. */
 export type ShareMode = "puzzle" | "challenge" | "progress";
@@ -79,6 +104,40 @@ const SHARE_MODE_LABELS: Record<ShareMode, string> = {
   challenge: "Challenge",
   progress: "Co-op",
 };
+
+/** The ways to play together, picked in the Co-op tab. */
+export type CoopMode = LiveMode | "pass";
+const COOP_MODES: CoopMode[] = ["race", "coop", "pass"];
+const COOP_MODE_LABELS: Record<CoopMode, string> = {
+  race: "Live race",
+  coop: "Live co-op",
+  pass: "Pass the board",
+};
+
+/** A live room this player is in (see core/live.ts). */
+interface LiveSession {
+  room: string;
+  /** Unknown until the room's setup arrives (when joining). */
+  mode: LiveMode | null;
+  /** This player's id in the room. */
+  id: string;
+  conn: LiveConnection;
+  connected: boolean;
+  /** True once the board on screen is the room's game. */
+  started: boolean;
+  setup: RelayedMessage | null;
+  /** Co-op, while deciding whether to join: the room's board so far. */
+  roomBoard: GameState | null;
+  /** Highest message number seen, to skip moves already applied. */
+  seq: number;
+  names: Map<string, string>;
+  progress: Map<string, { filled: number; solved?: number }>;
+  online: Set<string>;
+  /** Co-op: the cell each partner has selected. */
+  cursors: Map<string, number>;
+  /** Race or co-op result, shown with the solve message. */
+  result: string;
+}
 
 export interface AppOptions {
   /** Where the current game and best times are saved. Omit to disable saving. */
@@ -101,6 +160,15 @@ export interface AppOptions {
   themeRoot?: HTMLElement;
   /** Clock for leaderboard dates (injectable for tests). */
   now?: () => Date;
+  /**
+   * WebSocket URL of the live server (default LIVE_SERVER in
+   * live-config.ts). Empty hides the live race and live co-op modes.
+   */
+  liveServer?: string;
+  /** Opens WebSockets to the live server (injectable for tests). */
+  createSocket?: SocketFactory;
+  /** Random numbers in [0, 1) for room codes and player ids. */
+  random?: () => number;
 }
 
 /** A game waiting for the player to confirm it may replace the current one. */
@@ -109,6 +177,14 @@ interface PendingGame {
   /** Difficulty to show in the picker meanwhile (for "New game"). */
   difficulty?: Difficulty;
   start: () => GameState;
+  /** Joining a live room: keep the room when the game starts. */
+  keepRoom?: boolean;
+  /** Runs after the game has started. */
+  then?: () => void;
+  /** Runs if the player says no (or plays on instead). */
+  cancel?: () => void;
+  /** Label of the "yes" button (default "New game"). */
+  yes?: string;
 }
 
 export interface AppHandle {
@@ -146,6 +222,18 @@ export interface AppHandle {
   getTheme(): Theme;
   /** Switch colour theme and remember it. */
   setTheme(theme: Theme): void;
+  /**
+   * Open a live room on the current puzzle (a race restarts it, asking first
+   * if there is progress). Does nothing without a live server.
+   */
+  startRoom(mode: LiveMode): void;
+  /** Join a live room by code or link. Returns an error message or null. */
+  joinRoom(code: string): string | null;
+  leaveRoom(): void;
+  /** The live room this player is in, if any. */
+  getRoom(): { code: string; mode: LiveMode | null } | null;
+  /** Link that invites a friend into the current live room ("" if none). */
+  roomLink(): string;
   destroy(): void;
 }
 
@@ -196,6 +284,13 @@ export function mountApp(
   let playerName = cleanName(safeGet(storage, NAME_KEY) ?? "");
   /** Which link the Share panel shows. */
   let shareMode: ShareMode = "puzzle";
+  const liveServer = options.liveServer ?? LIVE_SERVER;
+  const liveEnabled = liveServer !== "";
+  const random = options.random ?? Math.random;
+  /** The live room we are in, or null. */
+  let session: LiveSession | null = null;
+  /** Which way to play together the Co-op tab shows. */
+  let coopMode: CoopMode = liveEnabled ? "race" : "pass";
 
   // --- Build DOM -----------------------------------------------------------
   root.replaceChildren();
@@ -268,6 +363,18 @@ export function mountApp(
     modeButtons.set(m, tab);
     modeTabs.append(tab);
   }
+  const coopTabs = el("div", "coop-modes");
+  coopTabs.setAttribute("role", "tablist");
+  coopTabs.setAttribute("aria-label", "How to play together");
+  const coopButtons = new Map<CoopMode, HTMLButtonElement>();
+  for (const m of COOP_MODES) {
+    const tab = el("button", "coop-mode", COOP_MODE_LABELS[m]);
+    tab.type = "button";
+    tab.setAttribute("role", "tab");
+    tab.dataset.coop = m;
+    coopButtons.set(m, tab);
+    coopTabs.append(tab);
+  }
   const shareHint = el("p", "share-hint");
   const nameLabel = el(
     "label",
@@ -280,6 +387,25 @@ export function mountApp(
   nameInput.setAttribute("autocomplete", "nickname");
   nameInput.value = playerName;
   nameLabel.append(nameInput);
+  const liveBox = el("div", "live");
+  const liveStart = el("button", "live-start");
+  liveStart.type = "button";
+  const joinLabel = el("label", "share-label", "Or join a friend's room");
+  const joinRow = el("div", "share-row");
+  const codeInput = el("input", "live-code");
+  codeInput.type = "text";
+  codeInput.placeholder = "Code";
+  codeInput.maxLength = 64;
+  codeInput.autocapitalize = "characters";
+  codeInput.spellcheck = false;
+  const joinButton = el("button", "live-join", "Join");
+  joinButton.type = "button";
+  joinRow.append(codeInput, joinButton);
+  joinLabel.append(joinRow);
+  const roomCode = el("p", "live-room");
+  const leaveRoomButton = el("button", "live-leave-room", "Leave room");
+  leaveRoomButton.type = "button";
+  liveBox.append(liveStart, joinLabel, roomCode, leaveRoomButton);
   const linkLabel = el("label", "share-label", "Link");
   const linkRow = el("div", "share-row");
   const linkInput = el("input", "share-link");
@@ -309,8 +435,10 @@ export function mountApp(
   shareButtons.append(closeShare, playButton);
   sharePanel.append(
     modeTabs,
+    coopTabs,
     shareHint,
     nameLabel,
+    liveBox,
     linkLabel,
     enterLabel,
     shareMessage,
@@ -341,6 +469,14 @@ export function mountApp(
   challengeButton.type = "button";
   challengeButton.title = "Challenge a friend to beat your time";
   info.append(timer, best, target, status, challengeButton);
+
+  /** Who is ahead (races) or who is here (co-op). */
+  const leaders = el("div", "leaders");
+  leaders.setAttribute("aria-live", "polite");
+  const leadersText = el("span", "leaders-text");
+  const leaveButton = el("button", "live-leave", "Leave");
+  leaveButton.type = "button";
+  leaders.append(leadersText, leaveButton);
 
   const grid = el("div", "grid");
   grid.setAttribute("role", "grid");
@@ -394,6 +530,7 @@ export function mountApp(
     boardPanel,
     confirmBar,
     info,
+    leaders,
     grid,
     pad,
     actions,
@@ -455,12 +592,16 @@ export function mountApp(
   /** "Beat Dan: 4:32" while playing a challenge. */
   function renderTarget(): void {
     const c = state.challenge;
-    const show = c !== undefined && !isComplete(state);
+    // A race link with the sender's progress shows in the leader bar instead.
+    const show =
+      c !== undefined &&
+      !isComplete(state) &&
+      (c.time !== undefined || c.filled === undefined);
     target.hidden = !show;
     if (!show) return;
     target.textContent =
       c.time === undefined
-        ? `Racing ${c.name}`
+        ? `Racing ${c.name ?? "a friend"}`
         : `Beat ${c.name ? `${c.name}: ` : ""}${formatTime(c.time)}`;
   }
 
@@ -586,6 +727,7 @@ export function mountApp(
     const peers =
       selected === null ? new Set<number>() : new Set(PEERS[selected]);
     const selectedValue = selected === null ? 0 : state.values[selected]!;
+    const partners = partnerCells();
     for (let i = 0; i < CELLS; i++) {
       const v = state.values[i]!;
       const cell = cells[i]!;
@@ -594,6 +736,7 @@ export function mountApp(
       cell.classList.toggle("conflict", bad.has(i));
       cell.classList.toggle("selected", i === selected);
       cell.classList.toggle("peer", peers.has(i));
+      cell.classList.toggle("partner", partners.has(i));
       cell.classList.toggle(
         "same",
         selectedValue !== 0 && v === selectedValue && i !== selected,
@@ -614,6 +757,7 @@ export function mountApp(
     status.textContent = solved
       ? [
           solvedNote || `Solved in ${formatTime(state.elapsed)}! 🎉`,
+          session?.started ? session.result : "",
           challengeResult(state.challenge),
         ]
           .filter(Boolean)
@@ -623,7 +767,9 @@ export function mountApp(
     confirmBar.hidden = pending === null;
     if (pending !== null) {
       confirmText.textContent = `${pending.question} This puzzle, its notes and time will be lost.`;
+      confirmYes.textContent = pending.yes ?? "New game";
     }
+    renderLeaders();
     renderShare();
   }
 
@@ -631,7 +777,9 @@ export function mountApp(
     if (i < 0 || i >= CELLS) return;
     selected = i;
     message = "";
-    pending = null;
+    dismissPending();
+    if (session?.started && session.mode === "coop")
+      session.conn.send({ type: "cursor", cell: i });
     render();
   }
 
@@ -644,12 +792,14 @@ export function mountApp(
 
   function commit(next: GameState): void {
     if (next === state) return;
+    const prev = state;
     const wasSolved = isComplete(state);
     history = pushHistory(history, next);
     state = next;
     message = "";
-    pending = null;
-    if (!wasSolved && isComplete(state)) recordSolve();
+    dismissPending();
+    if (!wasSolved && isComplete(state)) onSolved();
+    shareLocalChange(prev);
     save();
     render();
     if (!boardPanel.hidden) renderLeaderboard();
@@ -657,6 +807,11 @@ export function mountApp(
 
   function input(value: number): void {
     if (selected === null || isComplete(state)) return;
+    if (raceWaiting()) {
+      message = "The race starts when your friend joins.";
+      render();
+      return;
+    }
     if (value === 0) commit(clearCell(state, selected));
     else if (notesMode) commit(toggleNote(state, selected, value));
     else commit(setCell(state, selected, value));
@@ -667,6 +822,7 @@ export function mountApp(
     if (isComplete(state)) return;
     const moved = step(history);
     if (moved === history) return;
+    const prev = state;
     state = {
       ...moved.present,
       elapsed: state.elapsed,
@@ -674,7 +830,8 @@ export function mountApp(
     };
     history = replacePresent(moved, state);
     message = "";
-    pending = null;
+    dismissPending();
+    shareLocalChange(prev);
     save();
     render();
   }
@@ -693,14 +850,15 @@ export function mountApp(
   }
 
   function tick(): void {
-    if (isComplete(state) || document.hidden) return;
+    if (isComplete(state) || document.hidden || raceWaiting()) return;
     state = addTime(state, 1);
     history = replacePresent(history, state);
     save();
     renderTimer();
   }
 
-  function startGame(next: GameState, note = ""): void {
+  function startGame(next: GameState, note = "", keepRoom = false): void {
+    if (!keepRoom) leaveRoom();
     state = next;
     history = createHistory(state);
     pending = null;
@@ -718,7 +876,8 @@ export function mountApp(
   /** Start `request` now, or ask first if there is progress to lose. */
   function requestGame(request: PendingGame): void {
     if (!hasProgress(state)) {
-      startGame(request.start());
+      startGame(request.start(), "", request.keepRoom);
+      request.then?.();
       return;
     }
     pending = request;
@@ -735,13 +894,23 @@ export function mountApp(
   }
 
   function confirmNewGame(): void {
-    if (pending !== null) startGame(pending.start());
+    if (pending === null) return;
+    const request = pending;
+    startGame(request.start(), "", request.keepRoom);
+    request.then?.();
   }
 
   function cancelNewGame(): void {
     if (pending === null) return;
-    pending = null;
+    dismissPending();
     render();
+  }
+
+  /** Drop the question, if any, as the player said no or played on. */
+  function dismissPending(): void {
+    const request = pending;
+    pending = null;
+    request?.cancel?.();
   }
 
   // --- Sharing -------------------------------------------------------------
@@ -752,7 +921,7 @@ export function mountApp(
   function challengeLink(): string {
     const solved = isComplete(state);
     const query = challengeQuery(state, {
-      ...(solved ? { time: state.elapsed } : {}),
+      ...(solved ? { time: state.elapsed } : { filled: filledCount(state) }),
       ...(playerName ? { name: playerName } : {}),
     });
     return new URL(query, pageUrl).href;
@@ -762,15 +931,33 @@ export function mountApp(
     return new URL(progressQuery(state), pageUrl).href;
   }
 
+  function roomLink(): string {
+    if (!session) return "";
+    return new URL(`?room=${session.room}`, pageUrl).href;
+  }
+
+  /** The live mode the Co-op tab shows, or null for "pass the board". */
+  function liveTab(): LiveMode | null {
+    return shareMode === "progress" && coopMode !== "pass" ? coopMode : null;
+  }
+
   function currentLink(): string {
     if (shareMode === "challenge") return challengeLink();
+    if (liveTab()) return roomLink();
     if (shareMode === "progress") return progressLink();
     return shareLink();
   }
 
   function shareHintText(): string {
+    const live = liveTab();
+    if (live && session && session.mode === live)
+      return `You're in room ${session.room}. Send your friend the link or the code.`;
+    if (live === "race")
+      return "Live race: you both solve this puzzle at the same time, each on your own board. Only how many cells each of you has right is shared, never the digits. The clock starts when your friend joins.";
+    if (live === "coop")
+      return "Live co-op: you both play on one shared board and see each other's moves as they happen.";
     if (shareMode === "progress")
-      return "Co-op: your friend carries on from your board, notes and time, and can send it back the same way.";
+      return "Pass the board: your friend carries on from your board, notes and time, and can send it back the same way.";
     if (shareMode === "challenge")
       return isComplete(state)
         ? `Challenge a friend to beat your ${formatTime(state.elapsed)} on this puzzle.`
@@ -782,13 +969,34 @@ export function mountApp(
     for (const [m, tab] of modeButtons) {
       tab.setAttribute("aria-selected", String(m === shareMode));
     }
+    for (const [m, tab] of coopButtons) {
+      tab.setAttribute("aria-selected", String(m === coopMode));
+    }
+    coopTabs.hidden = shareMode !== "progress" || !liveEnabled;
     shareHint.textContent = shareHintText();
-    nameLabel.hidden = shareMode !== "challenge";
+    const live = liveTab();
+    const inThisRoom = live !== null && session?.mode === live;
+    nameLabel.hidden = shareMode !== "challenge" && live === null;
+    liveBox.hidden = live === null;
+    liveStart.textContent =
+      live === "race" ? "Start a live race" : "Start live co-op";
+    liveStart.hidden = joinLabel.hidden = inThisRoom;
+    roomCode.hidden = leaveRoomButton.hidden = !inThisRoom;
+    roomCode.textContent = session ? `Room code: ${session.room}` : "";
+    linkLabel.hidden = live !== null && !inThisRoom;
+    enterLabel.hidden = playButton.hidden = live !== null;
     linkInput.value = currentLink();
+  }
+
+  function setCoopMode(mode: CoopMode): void {
+    coopMode = mode;
+    shareMessage.textContent = "";
+    renderShare();
   }
 
   function setShareMode(mode: ShareMode): void {
     shareMode = mode;
+    if (mode === "progress" && session?.mode) coopMode = session.mode;
     shareMessage.textContent = "";
     renderShare();
   }
@@ -806,6 +1014,7 @@ export function mountApp(
     } catch {
       // As in save(): the name just won't persist.
     }
+    if (session?.started) sendHello(session);
     renderShare();
   }
 
@@ -857,6 +1066,7 @@ export function mountApp(
   }
 
   function openPuzzle(text: string): string | null {
+    if (/[?&]room=/.test(text)) return joinRoom(text);
     let source: PuzzleSource;
     try {
       source = parsePuzzleInput(text);
@@ -894,6 +1104,441 @@ export function mountApp(
       linkInput.select();
       shareMessage.textContent = "Copy the selected link.";
     }
+  }
+
+  // --- Live play (see core/live.ts and server/) ---------------------------
+  function saveLive(): void {
+    const s = session;
+    try {
+      storage?.setItem(
+        LIVE_KEY,
+        s?.started && s.mode
+          ? JSON.stringify({ room: s.room, mode: s.mode, id: s.id, seq: s.seq })
+          : "",
+      );
+    } catch {
+      // As in save(): a reload just won't rejoin the room.
+    }
+  }
+
+  function openSession(
+    room: string,
+    mode: LiveMode | null,
+    started: boolean,
+    id = newPlayerId(random),
+    seq = 0,
+  ): LiveSession {
+    const s: LiveSession = {
+      room,
+      mode,
+      id,
+      conn: new LiveConnection({
+        server: liveServer,
+        room,
+        id,
+        ...(options.createSocket ? { createSocket: options.createSocket } : {}),
+        onMessage: (m) => {
+          if (session === s) onLiveMessage(s, m);
+        },
+        onStatus: (up) => {
+          if (session !== s) return;
+          s.connected = up;
+          render();
+        },
+      }),
+      connected: false,
+      started,
+      setup: null,
+      roomBoard: null,
+      seq,
+      names: new Map(),
+      progress: new Map(),
+      online: new Set(),
+      cursors: new Map(),
+      result: "",
+    };
+    return s;
+  }
+
+  /** The other players we have heard from. */
+  function others(s: LiveSession): string[] {
+    return [...new Set([...s.names.keys(), ...s.progress.keys()])].filter(
+      (id) => id !== s.id,
+    );
+  }
+
+  function nameOf(s: LiveSession, id: string): string {
+    return s.names.get(id) || "Your friend";
+  }
+
+  function possessive(name: string): string {
+    return name === "Your friend" ? "your friend's" : `${name}'s`;
+  }
+
+  function sendHello(s: LiveSession): void {
+    s.conn.send({ type: "hello", name: playerName });
+  }
+
+  function sendProgress(s: LiveSession): void {
+    s.conn.send({
+      type: "progress",
+      filled: filledCount(state),
+      ...(isComplete(state) ? { solved: Math.floor(state.elapsed) } : {}),
+    });
+  }
+
+  /** A race whose host is still waiting for someone to join. */
+  function raceWaiting(): boolean {
+    return (
+      session !== null &&
+      session.started &&
+      session.mode === "race" &&
+      others(session).length === 0 &&
+      !isComplete(state)
+    );
+  }
+
+  /** Co-op: cells the other players have selected. */
+  function partnerCells(): Set<number> {
+    const s = session;
+    const out = new Set<number>();
+    if (!s?.started || s.mode !== "coop") return out;
+    for (const [id, cell] of s.cursors) {
+      if (cell >= 0 && s.online.has(id)) out.add(cell);
+    }
+    return out;
+  }
+
+  /** Send what changed on this board to the room. */
+  function shareLocalChange(prev: GameState): void {
+    const s = session;
+    if (!s?.started) return;
+    if (s.mode === "coop") {
+      for (const move of diffMoves(prev, state)) s.conn.send(move);
+    } else if (filledCount(prev) !== filledCount(state)) {
+      sendProgress(s);
+    }
+  }
+
+  /** The move that solved the puzzle (ours or, in co-op, a partner's). */
+  function onSolved(): void {
+    recordSolve();
+    const s = session;
+    if (!s?.started) return;
+    if (s.mode === "race") {
+      let winner: [string, number] | null = null;
+      for (const [id, p] of s.progress) {
+        if (p.solved !== undefined && (!winner || p.solved < winner[1]))
+          winner = [id, p.solved];
+      }
+      s.result = winner
+        ? `${nameOf(s, winner[0])} won the race in ${formatTime(winner[1])}.`
+        : "You won the race! 🏁";
+    } else {
+      const names = others(s).map((id) => nameOf(s, id));
+      s.result = names.length
+        ? `Solved together with ${names.join(", ")}!`
+        : "";
+    }
+  }
+
+  /** A game that starts `game`'s puzzle again from the beginning. */
+  function restartPuzzle(game: GameState): GameState {
+    const fresh: GameState = {
+      ...game,
+      values: [...game.givens],
+      notes: new Array<number>(CELLS).fill(0),
+      elapsed: 0,
+    };
+    delete fresh.challenge;
+    return fresh;
+  }
+
+  function startRoom(mode: LiveMode): void {
+    if (!liveEnabled) return;
+    const begin = () => {
+      leaveRoom();
+      const s = openSession(newRoomCode(random), mode, true);
+      session = s;
+      s.conn.send(setupMessage(mode, state));
+      sendHello(s);
+      if (mode === "race") sendProgress(s);
+      saveLive();
+      coopMode = mode;
+      message = `Room ${s.room} is open. Send your friend the link or the code.`;
+      render();
+    };
+    if (mode === "race" || isComplete(state)) {
+      const fresh = restartPuzzle(state);
+      requestGame({
+        question:
+          mode === "race"
+            ? "Start a live race on this puzzle from the beginning?"
+            : "Start live co-op on this puzzle?",
+        start: () => fresh,
+        then: begin,
+      });
+    } else {
+      begin();
+    }
+  }
+
+  function joinRoom(text: string): string | null {
+    if (!liveEnabled) return "Live play isn't switched on in this version.";
+    const code = parseRoomCode(text);
+    if (!code) return "That isn't a room code (4 letters).";
+    if (session?.room === code) {
+      message = `You're already in room ${code}.`;
+      render();
+      return null;
+    }
+    leaveRoom();
+    session = openSession(code, null, false);
+    message = `Joining room ${code}…`;
+    render();
+    return null;
+  }
+
+  function leaveRoom(): void {
+    const s = session;
+    if (!s) return;
+    session = null;
+    if (pending?.keepRoom) pending = null;
+    s.conn.close();
+    saveLive();
+  }
+
+  function onLiveMessage(s: LiveSession, m: ServerMessage): void {
+    if (m.type === "welcome") {
+      s.online = new Set(m.online);
+      for (const entry of m.log) onRelayed(s, entry, true);
+      if (!s.started && !s.setup)
+        message = `Nobody has opened room ${s.room} yet. Check the code.`;
+    } else if (m.type === "joined") {
+      s.online.add(m.from);
+      // Cursors aren't kept by the server: show ours to the newcomer.
+      if (s.started && s.mode === "coop" && selected !== null)
+        s.conn.send({ type: "cursor", cell: selected });
+    } else if (m.type === "left") {
+      s.online.delete(m.from);
+      s.cursors.delete(m.from);
+    } else {
+      onRelayed(s, m, false);
+    }
+    if (session === s) {
+      if (s.started) saveLive();
+      else if (s.roomBoard && pending === null) offerRoomGame(s);
+    }
+    render();
+  }
+
+  function onRelayed(s: LiveSession, m: RelayedMessage, replay: boolean): void {
+    const fresh = m.seq > s.seq;
+    s.seq = Math.max(s.seq, m.seq);
+    if (m.from === s.id || session !== s) return;
+    switch (m.type) {
+      case "setup":
+        receiveSetup(s, m);
+        break;
+      case "hello": {
+        const known = s.names.has(m.from);
+        s.names.set(m.from, m.name);
+        if (!known && !replay && s.started) {
+          message =
+            s.mode === "race" && !isComplete(state)
+              ? `${nameOf(s, m.from)} joined. Go!`
+              : `${nameOf(s, m.from)} joined.`;
+        }
+        break;
+      }
+      case "progress": {
+        const before = s.progress.get(m.from);
+        s.progress.set(m.from, {
+          filled: m.filled,
+          ...(m.solved !== undefined ? { solved: m.solved } : {}),
+        });
+        if (
+          m.solved !== undefined &&
+          before?.solved === undefined &&
+          !replay &&
+          s.started &&
+          !isComplete(state)
+        ) {
+          message = `${nameOf(s, m.from)} finished in ${formatTime(m.solved)}. Keep going!`;
+        }
+        break;
+      }
+      case "move":
+        if (fresh) receiveMove(s, m);
+        break;
+      case "cursor":
+        s.cursors.set(m.from, m.cell);
+        break;
+    }
+  }
+
+  function receiveSetup(s: LiveSession, m: RelayedMessage & SetupMessage) {
+    if (s.setup) return;
+    s.setup = m;
+    s.mode = m.mode;
+    if (s.started) {
+      // Rejoining after a reload: the board should be this room's puzzle.
+      if (m.puzzle !== setupMessage(m.mode, state).puzzle) {
+        leaveRoom();
+        message = "You left the live room: this is a different puzzle.";
+      }
+      return;
+    }
+    try {
+      s.roomBoard = gameFromSetup(gameFromPuzzle(parseGrid(m.puzzle)), m);
+    } catch (e) {
+      leaveRoom();
+      message = `Couldn't join room ${s.room}: ${errorText(e)}`;
+    }
+  }
+
+  function receiveMove(s: LiveSession, m: MoveMessage): void {
+    if (!s.started) {
+      if (s.roomBoard) s.roomBoard = applyMove(s.roomBoard, m);
+      return;
+    }
+    if (s.mode !== "coop" || isComplete(state)) return;
+    // Apply it to the whole history, so undo only takes back our own moves.
+    history = mapHistory(history, (g) => applyMove(g, m));
+    state = history.present;
+    if (isComplete(state)) onSolved();
+    save();
+  }
+
+  /** Ask (if needed) and then switch to the room's game. */
+  function offerRoomGame(s: LiveSession): void {
+    const host = s.setup ? nameOf(s, s.setup.from) : "Your friend";
+    requestGame({
+      question: `Join ${possessive(host)} live ${s.mode === "race" ? "race" : "co-op game"}?`,
+      start: () => s.roomBoard!,
+      keepRoom: true,
+      yes: "Join",
+      then: () => {
+        s.started = true;
+        s.roomBoard = null;
+        sendHello(s);
+        if (s.mode === "race") sendProgress(s);
+        coopMode = s.mode ?? coopMode;
+        saveLive();
+        message =
+          s.mode === "race"
+            ? `The race is on against ${host}. Go!`
+            : `You're playing together in room ${s.room}.`;
+        render();
+      },
+      cancel: () => {
+        if (session !== s) return;
+        leaveRoom();
+        message = `You didn't join room ${s.room}.`;
+      },
+    });
+  }
+
+  /** Read the saved live room (to rejoin after a reload). */
+  function resumeRoom(): void {
+    if (!liveEnabled) return;
+    try {
+      const data = JSON.parse(safeGet(storage, LIVE_KEY) || "null") as Record<
+        string,
+        unknown
+      > | null;
+      if (!data) return;
+      const room = parseRoomCode(String(data.room ?? ""));
+      const mode = data.mode as LiveMode;
+      const { id, seq } = data;
+      if (
+        room === null ||
+        !LIVE_MODES.includes(mode) ||
+        !isPlayerId(id) ||
+        !Number.isInteger(seq)
+      )
+        return;
+      session = openSession(room, mode, true, id, seq as number);
+      coopMode = mode;
+    } catch {
+      // A bad save: just don't rejoin.
+    }
+  }
+
+  function racerChips(racers: Racer[], offline: Set<string>): HTMLElement[] {
+    const lead = leaderOf(racers);
+    return racers.map((r) => {
+      const chip = el(
+        "span",
+        "racer",
+        `${r.name} ${r.solved !== undefined ? `✓ ${formatTime(r.solved)}` : `${r.filled}/${CELLS}`}`,
+      );
+      chip.classList.toggle("leading", r.id === lead);
+      chip.classList.toggle("offline", offline.has(r.id));
+      return chip;
+    });
+  }
+
+  /** The bar above the board: who's ahead, or who's playing with you. */
+  function renderLeaders(): void {
+    const s = session;
+    const parts: HTMLElement[] = [];
+    const note = (text: string) => parts.push(el("span", "leaders-note", text));
+    if (s) {
+      if (!s.started) {
+        note(`Room ${s.room}: joining…`);
+      } else if (s.mode === "race") {
+        if (raceWaiting()) {
+          note(`Room ${s.room}: waiting for a friend to join…`);
+        } else {
+          const me: Racer = {
+            id: s.id,
+            name: "You",
+            filled: filledCount(state),
+            ...(isComplete(state) ? { solved: Math.floor(state.elapsed) } : {}),
+          };
+          const rest = others(s).map((id): Racer => {
+            const p = s.progress.get(id);
+            return {
+              id,
+              name: nameOf(s, id) === "Your friend" ? "Friend" : nameOf(s, id),
+              filled: p?.filled ?? 0,
+              ...(p?.solved !== undefined ? { solved: p.solved } : {}),
+            };
+          });
+          const away = new Set(
+            rest.map((r) => r.id).filter((id) => !s.online.has(id)),
+          );
+          parts.push(...racerChips([me, ...rest], away));
+        }
+      } else {
+        const here = others(s)
+          .filter((id) => s.online.has(id))
+          .map((id) => s.names.get(id) || "your friend");
+        note(
+          here.length
+            ? `Co-op with ${here.join(", ")} · ${filledCount(state)}/${CELLS}`
+            : `Room ${s.room}: waiting for a friend…`,
+        );
+      }
+      if (!s.connected)
+        parts.push(el("span", "leaders-offline", "Connecting…"));
+    } else if (state.challenge?.filled !== undefined && !isComplete(state)) {
+      const c = state.challenge;
+      parts.push(
+        ...racerChips(
+          [
+            { id: "me", name: "You", filled: filledCount(state) },
+            { id: "them", name: c.name ?? "Friend", filled: c.filled! },
+          ],
+          new Set(),
+        ),
+      );
+      note("(their count when they sent the link)");
+    }
+    leadersText.replaceChildren(...parts);
+    leaders.hidden = parts.length === 0;
+    leaveButton.hidden = !s;
   }
 
   function check(): void {
@@ -935,6 +1580,35 @@ export function mountApp(
   });
   nameInput.addEventListener("input", () => setName(nameInput.value));
   challengeButton.addEventListener("click", () => openShare("challenge"));
+  coopTabs.addEventListener("click", (e) => {
+    const tab = (e.target as HTMLElement).closest<HTMLElement>(".coop-mode");
+    if (tab?.dataset.coop) setCoopMode(tab.dataset.coop as CoopMode);
+  });
+  liveStart.addEventListener("click", () => {
+    const mode = liveTab();
+    if (mode) startRoom(mode);
+  });
+  function joinEntered(): void {
+    const error = joinRoom(codeInput.value);
+    if (error) {
+      shareMessage.textContent = error;
+      return;
+    }
+    codeInput.value = "";
+    setShareOpen(false);
+  }
+  joinButton.addEventListener("click", joinEntered);
+  codeInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") joinEntered();
+  });
+  const leaveAndSay = () => {
+    if (!session) return;
+    leaveRoom();
+    message = "You left the live room.";
+    render();
+  };
+  leaveButton.addEventListener("click", leaveAndSay);
+  leaveRoomButton.addEventListener("click", leaveAndSay);
   playButton.addEventListener("click", playEntered);
   copyButton.addEventListener("click", () => void copyLink());
   boardButton.addEventListener("click", () =>
@@ -1000,6 +1674,7 @@ export function mountApp(
   const timerId = setInterval(tick, 1000);
 
   applyTheme();
+  resumeRoom();
   save();
   render();
   openSharedFromUrl();
@@ -1007,16 +1682,23 @@ export function mountApp(
   /** Open a puzzle passed in the page URL, then drop it from the URL. */
   function openSharedFromUrl(): void {
     const url = new URL(pageUrl);
-    let error: string | null;
-    try {
-      const source = parseShareQuery(url.search);
-      if (!source) return;
-      error = openSource(source);
-    } catch (e) {
-      error = errorText(e);
+    let error: string | null = null;
+    const room = url.searchParams.get("room");
+    if (room !== null) {
+      const problem = joinRoom(room);
+      if (problem) error = `Couldn't join the live room: ${problem}`;
+    } else {
+      try {
+        const source = parseShareQuery(url.search);
+        if (!source) return;
+        error = openSource(source);
+      } catch (e) {
+        error = errorText(e);
+      }
+      if (error) error = `Couldn't open the shared puzzle: ${error}`;
     }
     if (error) {
-      message = `Couldn't open the shared puzzle: ${error}`;
+      message = error;
       render();
     }
     // So a reload resumes the saved game instead of reopening the link.
@@ -1044,7 +1726,17 @@ export function mountApp(
     openPuzzle,
     getTheme: () => theme,
     setTheme,
+    startRoom,
+    joinRoom,
+    leaveRoom: () => {
+      leaveRoom();
+      render();
+    },
+    getRoom: () =>
+      session ? { code: session.room, mode: session.mode } : null,
+    roomLink,
     destroy: () => {
+      session?.conn.close();
       clearInterval(timerId);
       document.removeEventListener("keydown", onKey);
       root.replaceChildren();

@@ -9,6 +9,11 @@ import type { GameState } from "./game";
 export interface Challenge {
   time?: number;
   name?: string;
+  /**
+   * How many cells they had right when they sent the link (`&f=41`), so the
+   * friend can see who is ahead before the sender has finished.
+   */
+  filled?: number;
 }
 
 /** Someone's board part-way through (co-op "pass the board"). */
@@ -46,18 +51,31 @@ function parseSeconds(text: string, what: string): number {
   return Number(t);
 }
 
-/** Read `vs` (seconds) and `by` (name). Null when neither is there. */
+function isFilled(n: unknown): n is number {
+  return Number.isInteger(n) && (n as number) >= 0 && (n as number) <= CELLS;
+}
+
+/**
+ * Read `vs` (seconds), `by` (name) and `f` (cells right). Null when none is
+ * there.
+ */
 export function parseChallenge(params: URLSearchParams): Challenge | null {
   const vs = params.get("vs");
   const by = params.get("by");
-  if (vs === null && by === null) return null;
+  const f = params.get("f");
+  if (vs === null && by === null && f === null) return null;
   const challenge: Challenge = {};
   if (vs !== null && vs.trim() !== "") {
     challenge.time = parseSeconds(vs, "time");
   }
   const name = cleanName(by ?? "");
   if (name) challenge.name = name;
-  return challenge.time === undefined && !challenge.name ? null : challenge;
+  if (f !== null && f.trim() !== "") {
+    const filled = /^\d{1,2}$/.test(f.trim()) ? Number(f) : NaN;
+    if (!isFilled(filled)) throw new Error(`Invalid cell count '${f}'`);
+    challenge.filled = filled;
+  }
+  return Object.keys(challenge).length === 0 ? null : challenge;
 }
 
 /** Query params for a challenge (empty when there is nothing to send). */
@@ -66,6 +84,8 @@ export function challengeParams(challenge: Challenge): string {
   if (challenge.time !== undefined) out += `&vs=${Math.floor(challenge.time)}`;
   const name = cleanName(challenge.name ?? "");
   if (name) out += `&by=${encodeURIComponent(name)}`;
+  if (challenge.filled !== undefined && isFilled(challenge.filled))
+    out += `&f=${challenge.filled}`;
   return out;
 }
 
@@ -163,7 +183,7 @@ export function compareTimes(
 /** A challenge from a saved game, or undefined when it is missing or bad. */
 export function validChallenge(data: unknown): Challenge | undefined {
   if (typeof data !== "object" || data === null) return undefined;
-  const { time, name } = data as Record<string, unknown>;
+  const { time, name, filled } = data as Record<string, unknown>;
   const out: Challenge = {};
   if (
     typeof time === "number" &&
@@ -174,5 +194,6 @@ export function validChallenge(data: unknown): Challenge | undefined {
     out.time = time;
   }
   if (typeof name === "string" && cleanName(name)) out.name = cleanName(name);
-  return out.time === undefined && out.name === undefined ? undefined : out;
+  if (isFilled(filled)) out.filled = filled;
+  return Object.keys(out).length === 0 ? undefined : out;
 }

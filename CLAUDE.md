@@ -27,17 +27,21 @@ src/core/   pure game logic: no DOM, no window, no localStorage
   records.ts    best (fastest) solve time per difficulty: recordTime + save/load
   leaderboard.ts top 10 solves per difficulty: addEntry (returns rank) + save/load, migration from best times
   theme.ts      THEMES (auto/light/dark/sepia/contrast), labels, parseTheme for saved values
-  challenge.ts  challenge (`vs`/`by`) and co-op progress (`v`/`n`/`t`) link params, notes packing, time comparison
+  challenge.ts  challenge (`vs`/`by`/`f`) and co-op progress (`v`/`n`/`t`) link params, notes packing, time comparison
+  live.ts       live play protocol (setup/hello/progress/move/cursor), validation, room codes, filledCount, diffMoves/applyMove, leaderOf
   share.ts      share links (?p=<81 chars>, ?seed=N&d=hard) and pasted puzzles -> GameState
   fixtures.ts   known puzzles for tests
 src/ui/     plain-DOM UI
   app.ts        mountApp(root, { storage, nextSeed }) returns a handle (used by tests)
+  live.ts       LiveConnection: WebSocket to a room, queues while offline, reconnects with backoff
+  live-config.ts LIVE_SERVER: the live server URL ("" hides the live modes)
   style.css     mobile-first layout
 src/pwa/    offline / installable (PWA) support
   sw.ts         buildServiceWorker(files): pure generator of the service worker source
   plugin.ts     Vite plugin that emits sw.js at build time; PUBLIC_ASSETS lists public/ files to precache
   register.ts   registerServiceWorker(navigator), called from main.ts in production only
 public/     manifest.webmanifest + icons, copied as-is into the build
+server/     live-play relay: Cloudflare Worker + Durable Object (worker.ts), pure room logic (room.ts, tested); not in the Vite build
 src/main.ts entry point (mounts the app with window.localStorage)
 ```
 
@@ -67,7 +71,18 @@ src/main.ts entry point (mounts the app with window.localStorage)
 - The global keydown handler ignores events from inputs/textareas so typing a puzzle doesn't enter digits.
 - The Share panel has three tabs: Puzzle (`?p=`), Challenge and Co-op. All link params are listed in `SHARE_PARAMS` (`share.ts`) and stripped after opening.
 - Challenge: `?p=...&vs=<seconds>&by=<name>` (`src/core/challenge.ts`). `vs` is only added once the sender has solved the puzzle (before that it is a race link); `by` is the optional name from the name box, saved under `sudoku-steriods:name` and cleaned with `cleanName` (max 20 chars). Opening one sets `GameState.challenge` (`{ time?, name? }`, optional, validated in `deserializeGame`, kept through undo). The info bar shows "Beat Dan: 4:32" while playing; the solved message adds won/lost/tie. Opening a challenge for the puzzle already on the board just attaches it (so a friend's reply shows the result straight away). Times in links are trusted. After a solve, the ⚔ Challenge button opens the panel on the Challenge tab.
-- Co-op ("pass the board"): `?p=...&v=<81 digits>&n=<notes>&t=<seconds>`. `n` packs 81 × 9 note bits into 122 base64url chars and is left out when there are no notes. `applyProgress` throws if `v` doesn't keep the givens. A progress link for the puzzle being played asks first (same confirm bar) unless the board is identical. Live play (both at once) would need a server and isn't built.
+- Co-op ("pass the board"): `?p=...&v=<81 digits>&n=<notes>&t=<seconds>`. `n` packs 81 × 9 note bits into 122 base64url chars and is left out when there are no notes. `applyProgress` throws if `v` doesn't keep the givens. A progress link for the puzzle being played asks first (same confirm bar) unless the board is identical. The Co-op tab has a picker: Live race, Live co-op, Pass the board (the picker is hidden while `LIVE_SERVER` is empty).
+- Race/challenge links sent before solving carry `&f=<cells right>` (`Challenge.filled`); the friend sees a leader bar "You 30/81 · Dan 41/81" instead of "Racing Dan".
+
+## Live play
+
+- `server/` relays JSON messages per room (`wss://<host>/room/<CODE>?id=<player id>`). It stamps `from` and a rising `seq`, sends every message to everyone (sender included) and keeps what a late/reconnecting player needs: the first `setup`, latest `hello`/`progress` per player, all `move`s. `cursor` is not kept. Deploy: `server/README.md`, then set `LIVE_SERVER` in `src/ui/live-config.ts`.
+- Room codes are 4 letters; links are `?room=CODE` (in `SHARE_PARAMS`, stripped after opening; pasting one in the Share box joins too).
+- Race: the host's puzzle restarts from empty (confirm if there is progress); the board and clock wait until another player's `hello` arrives. Players only send `progress` (correct-cell count from `filledCount`, `solved` seconds), never digits. The leader bar (`.leaders`) highlights `leaderOf`. The first finisher wins (shown in the solve message).
+- Co-op: `setup` carries the host's board and notes. Every local change (commit, undo, redo) is sent as `move`s from `diffMoves(prev, state)` (full cell content, so the later move wins). A partner's move is applied to the whole undo history (`mapHistory`), so undo only takes back your own moves. Partners' selected cells get `.partner` (`--partner` colour in every theme).
+- Joining asks first via the confirm bar ("Join") when there is progress; saying no or playing on leaves the room. Starting any other game leaves the room.
+- The current room (`{ room, mode, id, seq }`) is saved under `sudoku-steriods:live`, so a reload rejoins and applies only moves with a higher `seq`.
+- Tests: `src/ui/app.test.ts` "live play" runs two apps against the real `Room` behind fake sockets (`mountApp` options `liveServer`, `createSocket`, `random`).
 
 ## PWA / offline
 
