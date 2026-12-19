@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { PROTOCOL_VERSION } from "../src/core/live";
-import { Room } from "./room";
+import { PROTOCOL_VERSION, STALE_MS } from "../src/core/live";
+import { Heartbeats, Room } from "./room";
 
 const A = "aaaa1111";
 const B = "bbbb2222";
@@ -86,5 +86,22 @@ describe("room", () => {
     expect(JSON.parse(copy.join(A).welcome).log).toHaveLength(1);
     // Numbers carry on after a restart.
     expect(JSON.parse(copy.receive(A, move(4, 5))!.out).seq).toBe(2);
+  });
+});
+
+describe("heartbeats", () => {
+  it("finds pinging connections that went quiet, never the others", () => {
+    const beats = new Heartbeats<string>();
+    beats.seen("old", 0, false); // an old client that never pings
+    beats.seen("a", 0, true);
+    beats.seen("b", 0, true);
+    beats.seen("c", 0, true);
+    beats.seen("a", STALE_MS, false); // any message keeps it alive
+    beats.forget("c"); // closed normally
+    expect(beats.stale(STALE_MS)).toEqual([]);
+    expect(beats.stale(STALE_MS + 1)).toEqual(["b"]);
+    expect(beats.stale(STALE_MS + 1)).toEqual([]); // reported once
+    expect(beats.stale(2 * STALE_MS + 1)).toEqual(["a"]);
+    expect(beats.stale(10 * STALE_MS)).toEqual([]);
   });
 });

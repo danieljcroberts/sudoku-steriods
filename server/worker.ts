@@ -5,7 +5,7 @@
  * folder (see README.md), then put the URL in src/ui/live-config.ts.
  */
 import { isDay } from "../src/core/daily";
-import { isPlayerId, parseRoomCode } from "../src/core/live";
+import { isPlayerId, parseRoomCode, PING, PONG } from "../src/core/live";
 import {
   changeModeration,
   isAdmin,
@@ -13,7 +13,7 @@ import {
   NO_MODERATION,
   parseModeration,
 } from "./moderation";
-import { Room, type RoomData } from "./room";
+import { Heartbeats, Room, type RoomData } from "./room";
 import {
   dayInRange,
   dayViewable,
@@ -170,6 +170,9 @@ export class Moderation {
 export class LiveRoom {
   private room = new Room();
   private sockets = new Set<ServerSocket>();
+  private beats = new Heartbeats<ServerSocket>();
+  /** How to drop each socket (tell the room the player left). */
+  private closers = new Map<ServerSocket, () => void>();
 
   constructor(private state: DurableObjectState) {
     void state.blockConcurrencyWhile(async () => {
@@ -191,16 +194,31 @@ export class LiveRoom {
     socket.send(welcome);
     socket.addEventListener("message", (e: MessageEvent) => {
       if (typeof e.data !== "string") return;
+      const now = Date.now();
+      const ping = e.data === PING;
+      this.beats.seen(socket, now, ping);
+      this.sweep(now);
+      if (ping) {
+        try {
+          socket.send(PONG);
+        } catch {
+          close();
+        }
+        return;
+      }
       const result = this.room.receive(id, e.data);
       if (!result) return;
       this.broadcast(result.out);
       if (result.changed) void this.save();
     });
     const close = () => {
+      this.beats.forget(socket);
+      this.closers.delete(socket);
       if (!this.sockets.delete(socket)) return;
       const left = this.room.leave(id);
       if (left) this.broadcast(left);
     };
+    this.closers.set(socket, close);
     socket.addEventListener("close", close);
     socket.addEventListener("error", close);
     return new Response(null, {
@@ -222,6 +240,19 @@ export class LiveRoom {
   private async save(): Promise<void> {
     await this.state.storage.put("room", this.room.data);
     await this.state.storage.setAlarm(Date.now() + ROOM_TTL_MS);
+  }
+
+  /** Drop pinging sockets that went quiet (a phone that lost its network). */
+  private sweep(now: number): void {
+    for (const s of this.beats.stale(now)) {
+      const close = this.closers.get(s);
+      try {
+        s.close(1001, "No heartbeat");
+      } catch {
+        // Already closed.
+      }
+      close?.();
+    }
   }
 
   private broadcast(text: string): void {
