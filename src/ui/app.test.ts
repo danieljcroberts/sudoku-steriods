@@ -1397,6 +1397,33 @@ describe("app", () => {
       app = mountApp(root, { storage, themeRoot: target });
       expect(target.dataset.theme).toBe("contrast");
     });
+
+    it("colours the phone status bar to match the theme", () => {
+      const meta = (media: string) => {
+        const m = document.createElement("meta");
+        m.name = "theme-color";
+        m.media = `(prefers-color-scheme: ${media})`;
+        document.head.append(m);
+        return m;
+      };
+      const light = meta("light");
+      const dark = meta("dark");
+      try {
+        app.destroy();
+        app = mountApp(root, { storage });
+        expect([light.content, dark.content]).toEqual(["#f8fafc", "#0f172a"]);
+        app.setTheme("sepia");
+        expect([light.content, dark.content]).toEqual(["#f4ecd8", "#f4ecd8"]);
+        picker().value = "dark";
+        picker().dispatchEvent(new Event("change"));
+        expect([light.content, dark.content]).toEqual(["#0f172a", "#0f172a"]);
+        app.setTheme("auto");
+        expect([light.content, dark.content]).toEqual(["#f8fafc", "#0f172a"]);
+      } finally {
+        light.remove();
+        dark.remove();
+      }
+    });
   });
 });
 
