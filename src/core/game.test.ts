@@ -57,6 +57,16 @@ describe("game", () => {
     expect(deserializeGame(serializeGame(g))).toEqual(g);
   });
 
+  it("keeps a valid challenge and drops a bad one", () => {
+    const g = { ...knownGame(), challenge: { time: 272, name: "Dan" } };
+    expect(deserializeGame(serializeGame(g))).toEqual(g);
+    const bad = deserializeGame(
+      JSON.stringify({ ...knownGame(), challenge: { time: "x" } }),
+    );
+    expect(bad).not.toBeNull();
+    expect(bad!.challenge).toBeUndefined();
+  });
+
   it("rejects malformed saves", () => {
     expect(deserializeGame(null)).toBeNull();
     expect(deserializeGame("not json")).toBeNull();

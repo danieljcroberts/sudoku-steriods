@@ -266,6 +266,7 @@ body {
 
 .info {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
@@ -274,10 +275,35 @@ body {
   flex: 1;
 }
 
+/* Solved: timer, best and Challenge on one row, the message below. */
+.solved .info .status {
+  flex: 1 1 100%;
+  order: 1;
+}
+
 .timer {
   font-variant-numeric: tabular-nums;
   color: var(--muted);
   min-width: 4.5em;
+}
+
+.target {
+  font-variant-numeric: tabular-nums;
+  color: var(--entry);
+  font-size: 0.85em;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.challenge-button {
+  flex: 0 0 auto;
+  margin-left: auto;
+  font-size: 0.9rem;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--entry);
+  background: var(--entry);
+  color: var(--on-accent);
 }
 
 .best {
@@ -380,8 +406,41 @@ body {
   background: var(--surface);
 }
 
-.share[hidden] {
+.share[hidden],
+.share [hidden],
+.info [hidden] {
   display: none;
+}
+
+.share-modes {
+  display: flex;
+  gap: 4px;
+}
+
+.share .share-mode {
+  flex: 1;
+  font-size: 0.9rem;
+  padding: 8px 4px;
+}
+
+.share .share-mode[aria-selected="true"] {
+  background: var(--entry);
+  border-color: var(--entry);
+  color: var(--on-accent);
+}
+
+.share-hint {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.share-name {
+  font: inherit;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--fg);
 }
 
 .share-label {

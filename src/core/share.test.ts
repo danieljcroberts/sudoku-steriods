@@ -7,12 +7,14 @@ import {
   HARD_SOLUTION,
   knownGame,
 } from "./fixtures";
-import { newGame } from "./game";
+import { newGame, setCell, toggleNote } from "./game";
 import {
   gameFromPuzzle,
   gameFromSource,
   parsePuzzleInput,
   parseShareQuery,
+  progressQuery,
+  challengeQuery,
   samePuzzle,
   shareQuery,
 } from "./share";
@@ -107,5 +109,35 @@ describe("share", () => {
     const g = gameFromSource({ kind: "seed", seed: 42, difficulty: "medium" });
     expect(g).toEqual(newGame("medium", 42));
     expect(samePuzzle(g, knownGame())).toBe(false);
+  });
+
+  it("carries a challenge in the link", () => {
+    const g = knownGame();
+    const query = challengeQuery(g, { time: 272, name: "Dan" });
+    expect(query).toBe(`?p=${EASY_PUZZLE}&vs=272&by=Dan`);
+    const source = parseShareQuery(query)!;
+    expect(source.challenge).toEqual({ time: 272, name: "Dan" });
+    const opened = gameFromSource(source);
+    expect(opened.challenge).toEqual({ time: 272, name: "Dan" });
+    expect(opened.elapsed).toBe(0);
+    // A race link without a time or name is just the puzzle.
+    expect(challengeQuery(g, {})).toBe(shareQuery(g));
+  });
+
+  it("carries progress in the link for co-op", () => {
+    let g = setCell(knownGame(), 2, 4);
+    g = toggleNote(g, 3, 6);
+    g = { ...g, elapsed: 90 };
+    const opened = gameFromSource(parsePuzzleInput(progressQuery(g)));
+    expect(opened.values).toEqual(g.values);
+    expect(opened.notes).toEqual(g.notes);
+    expect(opened.elapsed).toBe(90);
+    expect(opened.challenge).toBeUndefined();
+  });
+
+  it("rejects progress for a different puzzle", () => {
+    const other = newGame("medium", 42);
+    const query = shareQuery(other) + progressQuery(knownGame()).slice(84);
+    expect(() => gameFromSource(parseShareQuery(query)!)).toThrow(/match/);
   });
 });

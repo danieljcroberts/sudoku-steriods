@@ -1,3 +1,4 @@
+import { type Challenge, validChallenge } from "./challenge";
 import { CELLS, type Grid, isValidGridShape, PEERS } from "./board";
 import { type Difficulty, DIFFICULTIES, generatePuzzle } from "./generator";
 import { findConflicts, isSolved } from "./validate";
@@ -15,6 +16,8 @@ export interface GameState {
   notes: number[];
   /** Seconds spent playing this puzzle. */
   elapsed: number;
+  /** A friend's time to beat, when the puzzle came from a challenge link. */
+  challenge?: Challenge;
 }
 
 /** All valid note bits (1-9). */
@@ -162,7 +165,8 @@ export function deserializeGame(text: string | null): GameState | null {
       const g = data.givens[i]!;
       if (g !== 0 && data.values[i] !== g) return null;
     }
-    // notes and elapsed were added after the first release: default them.
+    // notes, elapsed and challenge were added after the first release:
+    // default them.
     const notes =
       Array.isArray(data.notes) &&
       data.notes.length === CELLS &&
@@ -175,6 +179,7 @@ export function deserializeGame(text: string | null): GameState | null {
       data.elapsed >= 0
         ? data.elapsed
         : 0;
+    const challenge = validChallenge(data.challenge);
     return {
       givens: data.givens,
       values: data.values,
@@ -183,6 +188,7 @@ export function deserializeGame(text: string | null): GameState | null {
       seed: data.seed as number,
       notes,
       elapsed,
+      ...(challenge ? { challenge } : {}),
     };
   } catch {
     return null;
