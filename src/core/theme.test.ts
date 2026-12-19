@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import indexHtml from "../../index.html?raw";
-import { readFileSync } from "node:fs";
+import css from "../ui/style.css?raw";
 import {
   DEFAULT_THEME,
   isTheme,
@@ -43,7 +43,6 @@ describe("themes", () => {
 
   it("uses each theme's page background as its status bar colour", () => {
     // Read from disk: Vitest stubs CSS imports, even with ?raw.
-    const css = readFileSync("src/ui/style.css", "utf8"); // from the repo root
     const named: Record<string, string> = {
       black: "#000000",
       white: "#ffffff",

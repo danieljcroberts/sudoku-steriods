@@ -15,5 +15,8 @@ export default defineConfig({
     // Cap the workers, and allow for time spent waiting on the scheduler.
     maxWorkers: 2,
     testTimeout: 30_000,
+    // Vitest turns CSS into "" by default, even with ?raw. theme.test.ts reads
+    // style.css (via ?raw, so the type check needs no @types/node).
+    css: { include: [/style\.css/] },
   },
 });
