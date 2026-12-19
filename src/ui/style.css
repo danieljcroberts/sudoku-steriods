@@ -446,6 +446,20 @@ body {
   font-weight: 700;
 }
 
+/* Notes "With eliminations" just removed: shown struck through, fading out. */
+.cell .notes .gone {
+  color: var(--warn);
+  text-decoration: line-through;
+  opacity: 0.8;
+  animation: gone-fade 2s ease-out forwards;
+}
+
+@keyframes gone-fade {
+  to {
+    opacity: 0.1;
+  }
+}
+
 .actions {
   display: grid;
   grid-template-columns: repeat(6, 1fr);

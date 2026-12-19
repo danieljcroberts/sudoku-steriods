@@ -12,6 +12,7 @@ import { type Difficulty, generatePuzzle } from "../core/generator";
 import type { GenerateFn } from "./generate";
 import {
   fillNotes,
+  notesRemoved,
   newGame,
   notesOf,
   serializeGame,
@@ -86,6 +87,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   app.destroy();
   root.remove();
 });
@@ -254,6 +256,7 @@ describe("app", () => {
   });
 
   it("fills notes after eliminations when picked in the footer", () => {
+    vi.useFakeTimers();
     const picker = root.querySelector<HTMLSelectElement>(".fill-mode")!;
     expect(picker.value).toBe("candidates");
     picker.value = "eliminations";
@@ -266,6 +269,14 @@ describe("app", () => {
     expect(root.querySelector(".status")!.textContent).toMatch(
       /minus eliminations/,
     );
+    // The removed notes show faded for a moment, then go.
+    const gone = root.querySelectorAll(".cell .notes .gone");
+    expect(gone.length).toBe(
+      notesRemoved(fillNotes(before), fillNotes(before, true)),
+    );
+    expect(gone.length).toBeGreaterThan(0);
+    vi.advanceTimersByTime(2500);
+    expect(root.querySelectorAll(".cell .notes .gone").length).toBe(0);
     // The choice is remembered.
     app.destroy();
     app = mountApp(root, { storage });
