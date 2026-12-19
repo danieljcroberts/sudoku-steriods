@@ -1,7 +1,7 @@
 import { CELLS, type Grid, parseGrid, serializeGrid } from "./board";
 import { type GameState, newGame } from "./game";
 import { type Difficulty, DIFFICULTIES } from "./generator";
-import { ratePuzzle } from "./rater";
+import { rateDifficulty } from "./rater";
 import { countSolutions, solve } from "./solver";
 import { hasConflicts } from "./validate";
 
@@ -56,7 +56,7 @@ export function parsePuzzleInput(text: string): PuzzleSource {
 
 /**
  * Start a game on a given puzzle. Throws unless the puzzle has exactly one
- * solution. Its difficulty is the rater's verdict, or "hard" when it needs
+ * solution. Its difficulty is the rater's verdict, or "expert" when it needs
  * techniques beyond the rater.
  */
 export function gameFromPuzzle(givens: Grid): GameState {
@@ -70,7 +70,7 @@ export function gameFromPuzzle(givens: Grid): GameState {
     givens: [...givens],
     values: [...givens],
     solution,
-    difficulty: ratePuzzle(givens).difficulty ?? "hard",
+    difficulty: rateDifficulty(givens),
     seed: 0,
     notes: new Array<number>(CELLS).fill(0),
     elapsed: 0,
