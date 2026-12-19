@@ -11,7 +11,8 @@
     "test": "vitest run",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "release": "node scripts/release.mjs"
+    "release": "node scripts/release.mjs",
+    "assetlinks": "node scripts/assetlinks.mjs"
   },
   "devDependencies": {
     "jsdom": "^31.3.0",

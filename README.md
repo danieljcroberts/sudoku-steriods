@@ -85,12 +85,17 @@ different ID and builds no AAB, so only this workflow's bundle can go to Play).
    `app-release-signed.apk` (to sideload) in the `sudoku-steriods-twa` artifact. Without the
    secrets the workflow only checks that the project builds, unsigned.
 
-3. **Fingerprints.** Add the SHA-256 fingerprints (`AA:BB:...`, public values) to
-   `sha256_cert_fingerprints` in
-   [public/.well-known/assetlinks.json](public/.well-known/assetlinks.json): the upload key's
-   (`keytool -list -v -keystore upload.jks -alias upload`) and, with Play App Signing, the
-   app-signing key's (Play Console → Test and release → App integrity). Until the right one is
-   there, the app shows a browser bar.
+3. **Fingerprints.** `sha256_cert_fingerprints` in
+   [public/.well-known/assetlinks.json](public/.well-known/assetlinks.json) must list the app's
+   SHA-256 fingerprints (`AA:BB:...`, public values). After the first upload, Play Console → Test
+   and release → App integrity → App signing shows a ready-made "Digital Asset Links JSON"
+   snippet: save it to a file (or copy it) and run `npm run assetlinks -- play.json` (or
+   `pbpaste | npm run assetlinks`). It checks the package name and adds the fingerprints, keeping
+   any already there. Add the upload key's too (to test sideloaded builds):
+   `npm run assetlinks -- AA:BB:...` with the value from
+   `keytool -list -v -keystore upload.jks -alias upload`. Until the app-signing key is listed, the
+   Play app shows a browser bar, so once `appVersionCode` passes the first upload (the next
+   `npm run release`), `./test.sh` fails while the list is empty.
 4. **Version.** Before each Play upload, run `npm run release -- patch` (or `minor`, `major`, or
    an exact `1.2.0`). It sets `version` in `package.json` (and the lockfile) and `appVersion` in
    `twa-manifest.json` to the new name, and adds 1 to `appVersionCode` (Play needs a higher one
