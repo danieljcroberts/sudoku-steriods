@@ -176,6 +176,11 @@ export interface AppOptions {
   /** Where "Copy" puts the share link (navigator.clipboard in the browser). */
   clipboard?: Pick<Clipboard, "writeText">;
   /**
+   * Opens the system share sheet (navigator.share on phones). When given, the
+   * Share panel shows a "Send…" button next to Copy; Copy is the fallback.
+   */
+  share?: (data: ShareData) => Promise<void>;
+  /**
    * Element that gets the `data-theme` attribute the CSS themes key off.
    * Defaults to the document's <html> element.
    */
@@ -479,7 +484,9 @@ export function mountApp(
   linkInput.type = "url";
   const copyButton = el("button", "share-copy", "Copy");
   copyButton.type = "button";
-  linkRow.append(linkInput, copyButton);
+  const sendButton = el("button", "share-send", "Send…");
+  sendButton.type = "button";
+  linkRow.append(linkInput, ...(options.share ? [sendButton] : []), copyButton);
   linkLabel.append(linkRow);
   const enterLabel = el(
     "label",
@@ -1406,6 +1413,31 @@ export function mountApp(
     }
   }
 
+  /** The message that goes with the link in the share sheet. */
+  function shareText(): string {
+    const live = liveTab();
+    if (live === "race") return "Race me live at Sudoku!";
+    if (live === "coop") return "Play Sudoku with me on one board!";
+    if (shareMode === "progress") return "Your turn on this Sudoku!";
+    if (shareMode === "challenge" && isComplete(state))
+      return `Can you beat my ${formatTime(state.elapsed)} on this Sudoku?`;
+    if (shareMode === "challenge") return "Race me on this Sudoku!";
+    return "Try this Sudoku!";
+  }
+
+  async function sendLink(): Promise<void> {
+    if (!options.share) return copyLink();
+    const url = currentLink();
+    try {
+      await options.share({ title: "Sudoku", text: shareText(), url });
+      shareMessage.textContent = "";
+    } catch (err) {
+      // Closing the share sheet is not an error worth a message.
+      if (err instanceof Error && err.name === "AbortError") return;
+      await copyLink();
+    }
+  }
+
   // --- Live play (see core/live.ts and server/) ---------------------------
   function saveLive(): void {
     const s = session;
@@ -1923,6 +1955,7 @@ export function mountApp(
   leaveRoomButton.addEventListener("click", leaveAndSay);
   playButton.addEventListener("click", playEntered);
   copyButton.addEventListener("click", () => void copyLink());
+  sendButton.addEventListener("click", () => void sendLink());
   dailyButton.addEventListener("click", playDaily);
   boardButton.addEventListener("click", () =>
     setBoardOpen(boardPanel.hidden === true),

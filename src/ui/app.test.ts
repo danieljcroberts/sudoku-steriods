@@ -875,6 +875,57 @@ describe("app", () => {
       );
     });
 
+    it("has no Send button without a native share sheet", () => {
+      remount(BASE);
+      expect(root.querySelector(".share-send")).toBeNull();
+    });
+
+    it("sends the link through the native share sheet", async () => {
+      const share = vi.fn((_: ShareData) => Promise.resolve());
+      const writeText = vi.fn(() => Promise.resolve());
+      remount(BASE, { share, clipboard: { writeText } });
+      button(".share-toggle").click();
+      button(".share-send").click();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(share).toHaveBeenCalledWith({
+        title: "Sudoku",
+        text: "Try this Sudoku!",
+        url: app.shareLink(),
+      });
+      expect(writeText).not.toHaveBeenCalled();
+    });
+
+    it("says nothing when the share sheet is closed", async () => {
+      const abort = new Error("cancelled");
+      abort.name = "AbortError";
+      const writeText = vi.fn(() => Promise.resolve());
+      remount(BASE, {
+        share: () => Promise.reject(abort),
+        clipboard: { writeText },
+      });
+      button(".share-toggle").click();
+      button(".share-send").click();
+      for (let i = 0; i < 4; i++) await Promise.resolve();
+      expect(writeText).not.toHaveBeenCalled();
+      expect(root.querySelector(".share-message")!.textContent).toBe("");
+    });
+
+    it("copies the link when the share sheet fails", async () => {
+      const writeText = vi.fn(() => Promise.resolve());
+      remount(BASE, {
+        share: () => Promise.reject(new Error("NotAllowedError")),
+        clipboard: { writeText },
+      });
+      button(".share-toggle").click();
+      button(".share-send").click();
+      for (let i = 0; i < 6; i++) await Promise.resolve();
+      expect(writeText).toHaveBeenCalledWith(app.shareLink());
+      expect(root.querySelector(".share-message")!.textContent).toMatch(
+        /copied/,
+      );
+    });
+
     it("opens a puzzle link on start and strips it from the URL", () => {
       const replaced = remount(`${BASE}?p=${HARD}&x=1`);
       expect(app.getState().givens).toEqual(parseGrid(HARD_PUZZLE));
