@@ -46,9 +46,9 @@ describe("Android (Capacitor) setup", () => {
     expect(packageJson).not.toContain("@capacitor/");
   });
 
-  it("CI workflow builds a signed release AAB when the keystore secrets are set", () => {
-    expect(workflow).toContain("bundleRelease");
-    expect(workflow).toContain("app-release.aab");
+  it("CI workflow builds a signed release APK when the keystore secrets are set", () => {
+    expect(workflow).toContain("assembleRelease");
+    expect(workflow).toContain("app-release.apk");
     for (const secret of [
       "ANDROID_KEYSTORE_BASE64",
       "ANDROID_KEYSTORE_PASSWORD",
@@ -62,8 +62,13 @@ describe("Android (Capacitor) setup", () => {
     // The keystore is written outside the workspace and removed afterwards.
     expect(workflow).toContain('KEYSTORE="$RUNNER_TEMP/');
     expect(workflow).toMatch(/trap 'rm -f "\$KEYSTORE"' EXIT/);
-    // Every upload needs a higher versionCode.
+    // Each APK installs over the last one.
     expect(workflow).toContain("versionCode ${GITHUB_RUN_NUMBER}");
+  });
+
+  it("never builds a Play bundle: the TWA is the Play Store app", () => {
+    expect(workflow).not.toContain("bundleRelease");
+    expect(workflow).not.toMatch(/\.aab\b/);
   });
 });
 
@@ -94,8 +99,10 @@ describe("Play Store TWA (Bubblewrap) setup", () => {
   const web = JSON.parse(webManifestJson) as Record<string, string>;
   const pkg = JSON.parse(packageJson) as { version: string };
 
-  it("uses the Capacitor package ID and a bare https host at the root", () => {
-    expect(twa.packageId).toBe(JSON.parse(capacitorConfig).appId);
+  it("has its own package ID and a bare https host at the root", () => {
+    expect(twa.packageId).toMatch(/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/);
+    // Two apps with one ID would clash on Play (and on a phone).
+    expect(twa.packageId).not.toBe(JSON.parse(capacitorConfig).appId);
     expect(twa.host).toMatch(/^[a-z0-9-]+(\.[a-z0-9-]+)+$/);
     expect(twa.startUrl).toBe("/");
     expect(twa.enableNotifications).toBe(false);

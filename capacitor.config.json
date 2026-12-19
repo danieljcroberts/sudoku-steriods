@@ -1,6 +1,6 @@
 {
-  "appId": "io.github.danieljcroberts.sudokusteriods",
-  "appName": "Sudoku Steriods",
+  "appId": "io.github.danieljcroberts.sudokusteriods.capacitor",
+  "appName": "Sudoku (Capacitor)",
   "webDir": "dist",
   "plugins": {
     "StatusBar": {
