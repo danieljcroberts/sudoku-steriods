@@ -145,6 +145,11 @@ export interface StepInfo {
   covers: number[];
   /** Singles only: the digit placed. */
   place?: { cell: number; digit: number };
+  /**
+   * Forcing chains only: the singles that follow the tried digit, in order,
+   * up to the dead end (hints step through them).
+   */
+  chain?: { cell: number; digit: number; technique: Technique }[];
 }
 
 /** Working state: placed values plus candidate bitmasks (0 for filled cells). */
@@ -171,7 +176,16 @@ class Board {
     });
   }
 
+  /** When set, every placement is appended here (forcing chains). */
+  log: { cell: number; digit: number; technique: Technique }[] | null = null;
+
   place(i: number, d: number): void {
+    const m = this.cands[i]!;
+    this.log?.push({
+      cell: i,
+      digit: d,
+      technique: (m & (m - 1)) === 0 ? "nakedSingle" : "hiddenSingle",
+    });
     this.values[i] = d;
     this.cands[i] = 0;
     for (const p of PEERS[i]!) this.cands[p]! &= ~(1 << d);
@@ -672,6 +686,7 @@ const forcingChain: Step = (b) => {
         ),
         // The tried cell first (hint texts name it).
         cells: dead.cell === undefined ? [c] : [c, dead.cell],
+        chain: dead.chain,
       }));
       return true;
     }
@@ -688,13 +703,20 @@ function deadEndAfter(
   b: Board,
   c: number,
   d: number,
-): { cell?: number; unit?: number; digit?: number } | null {
+): {
+  cell?: number;
+  unit?: number;
+  digit?: number;
+  chain: { cell: number; digit: number; technique: Technique }[];
+} | null {
   const t = new Board(b.values);
   t.cands = [...b.cands];
   t.place(c, d);
+  const chain: { cell: number; digit: number; technique: Technique }[] = [];
+  t.log = chain;
   for (;;) {
     for (let i = 0; i < CELLS; i++) {
-      if (t.values[i] === 0 && t.cands[i] === 0) return { cell: i };
+      if (t.values[i] === 0 && t.cands[i] === 0) return { cell: i, chain };
     }
     for (let u = 0; u < UNITS.length; u++) {
       let placed = 0;
@@ -704,7 +726,7 @@ function deadEndAfter(
         possible |= t.cands[x]!;
       }
       const missing = ALL & ~placed & ~possible;
-      if (missing) return { unit: u, digit: lowestDigit(missing) };
+      if (missing) return { unit: u, digit: lowestDigit(missing), chain };
     }
     if (!nakedSingle(t) && !hiddenSingle(t)) return null;
   }

@@ -87,6 +87,8 @@ import {
   findHint,
   type Hint,
   hintCells,
+  hintFocus,
+  hintLevels,
   hintText,
   techniqueNote,
 } from "../core/hint";
@@ -502,7 +504,7 @@ export function mountApp(
    * The hint on show, for the board values it was made for (a new value hides
    * it). Level 1 points at the cell, level 2 also gives the digit.
    */
-  let hint: { values: GameState["values"]; hint: Hint; level: 1 | 2 } | null =
+  let hint: { values: GameState["values"]; hint: Hint; level: number } | null =
     null;
   /** Game waiting for confirmation, or null when not asking. */
   let pending: PendingGame | null = null;
@@ -1837,8 +1839,8 @@ export function mountApp(
       render();
       return;
     }
-    if (hint?.values === state.values && hint.level === 1) {
-      hint = { ...hint, level: 2 };
+    if (hint?.values === state.values && hint.level < hintLevels(hint.hint)) {
+      hint = { ...hint, level: hint.level + 1 };
     } else {
       const found = findHint(state.values, state.solution);
       if (!found) return;
@@ -1848,7 +1850,7 @@ export function mountApp(
     state = useHint(state);
     history = replacePresent(history, state);
     save();
-    selected = hint.hint.cell;
+    selected = hintFocus(hint.hint, hint.level);
     message = `💡 ${hintText(hint.hint, hint.level)}`;
     dismissPending();
     render();

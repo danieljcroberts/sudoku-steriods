@@ -117,8 +117,52 @@ export function hintCells(hint: Hint): {
   };
 }
 
-/** What to say: level 1 points the way, level 2 gives the answer. */
-export function hintText(hint: Hint, level: 1 | 2): string {
+/** The forcing chain a step hint depends on, if its last elimination is one. */
+function chainOf(hint: Hint): StepInfo | null {
+  if (hint.kind !== "step") return null;
+  const last = hint.before.at(-1);
+  return last?.technique === "forcingChain" && last.chain?.length ? last : null;
+}
+
+/**
+ * How many presses this hint has: 2, plus one per single in a forcing chain
+ * (level 3 on steps through them) so a long chain can be followed.
+ */
+export function hintLevels(hint: Hint): number {
+  return 2 + (chainOf(hint)?.chain?.length ?? 0);
+}
+
+/** The cell a hint level looks at: a chain single from level 3, else the target. */
+export function hintFocus(hint: Hint, level: number): number {
+  const chain = chainOf(hint)?.chain;
+  return chain && level >= 3 ? chain[level - 3]!.cell : hint.cell;
+}
+
+/** One single of a forcing chain: "Step 2 of 5: ..." */
+function chainText(step: StepInfo, n: number): string {
+  const chain = step.chain!;
+  const link = chain[n]!;
+  const tried = `${step.digits[0]} in ${cellName(step.cells[0]!)}`;
+  const why =
+    link.technique === "hiddenSingle"
+      ? `it's the only place left for ${link.digit} in its row, column or box`
+      : `it's the only digit left for it`;
+  const start = n === 0 ? `With ${tried}, ` : "Then ";
+  const text = `Step ${n + 1} of ${chain.length}: ${start}${cellName(link.cell)} must be ${link.digit} (${why}).`;
+  return n === chain.length - 1
+    ? `${text} Next it breaks: ${explain(step).replace(/^Forcing chain: /, "")}`
+    : text;
+}
+
+/**
+ * What to say: level 1 points the way, level 2 gives the answer. For a hint
+ * that needs a forcing chain, later levels walk through the chain's singles.
+ */
+export function hintText(hint: Hint, level: number): string {
+  const chain = chainOf(hint);
+  if (chain && level >= 3) {
+    return chainText(chain, Math.min(level - 3, chain.chain!.length - 1));
+  }
   if (hint.kind === "mistake") {
     return `The highlighted ${cellName(hint.cell)} is wrong.`;
   }
