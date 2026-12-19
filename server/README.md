@@ -29,6 +29,25 @@ export const LIVE_SERVER =
 
 Until that is set, the app hides the live modes and works as before.
 
+## Deploy from CI
+
+`.github/workflows/live-server.yml` redeploys the Worker on every push to
+`main` that touches `server/` or `src/core/` (the relay bundles the protocol
+in `src/core/live.ts` and what it imports), after the type check and the
+relay/protocol tests pass. It can also be run by hand (Actions → Live server
+deploy → Run workflow). It needs two repository secrets (Settings → Secrets
+and variables → Actions); without them the deploy is skipped with a notice:
+
+| Secret                  | Value                                                       |
+| ----------------------- | ----------------------------------------------------------- |
+| `CLOUDFLARE_API_TOKEN`  | an API token with only **Account → Workers Scripts → Edit** |
+| `CLOUDFLARE_ACCOUNT_ID` | the account ID (Workers & Pages overview, right column)     |
+
+Create the token at Cloudflare → My Profile → API Tokens → Create Token →
+"Edit Cloudflare Workers" template, then trim it to _Account · Workers
+Scripts · Edit_ on your one account (no zone permissions are needed for a
+`workers.dev` Worker).
+
 ## Protocol
 
 Players connect to `wss://<host>/room/<CODE>?id=<player id>`. Messages are

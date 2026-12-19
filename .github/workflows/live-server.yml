@@ -1,0 +1,61 @@
+# Live server (Cloudflare Worker) deploy.
+#
+# The relay in server/ bundles code from src/core (the live protocol in
+# src/core/live.ts and what it imports), so it is redeployed whenever either
+# changes on main. That keeps the relay in step with the site, which Pages
+# publishes from the same push. Deploying unchanged code is harmless.
+#
+# Needs the repository secrets CLOUDFLARE_API_TOKEN (a token scoped to
+# "Workers Scripts: Edit" on the one account) and CLOUDFLARE_ACCOUNT_ID; see
+# server/README.md. Without them the deploy is skipped with a notice.
+name: Live server deploy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "server/**"
+      - "src/core/**"
+      - ".github/workflows/live-server.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Never run two deploys at once (a newer push waits, then deploys).
+concurrency:
+  group: live-server
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      # Only deploy code that type-checks and passes the relay/protocol tests.
+      - name: Test relay and protocol
+        run: |
+          npm ci
+          npx tsc --noEmit
+          npx vitest run server src/core/live.test.ts
+
+      - name: Skip without Cloudflare secrets
+        if: env.CLOUDFLARE_API_TOKEN == '' || env.CLOUDFLARE_ACCOUNT_ID == ''
+        run: echo "::notice::CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID not set; live server not deployed (see server/README.md)."
+
+      # Wrangler is fetched only here (not a project dependency) and reads the
+      # token and account from the environment.
+      - name: Deploy Worker
+        if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
+        working-directory: server
+        run: npx --yes wrangler@4 deploy
