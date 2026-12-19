@@ -1,5 +1,12 @@
 import { CELLS, colOf, PEERS, rowOf } from "../core/board";
 import {
+  type Challenge,
+  cleanName,
+  compareTimes,
+  NAME_MAX,
+  sameProgress,
+} from "../core/challenge";
+import {
   addTime,
   clearCell,
   conflicts,
@@ -42,11 +49,14 @@ import {
   serializeBestTimes,
 } from "../core/records";
 import {
+  challengeQuery,
   gameFromSource,
   parsePuzzleInput,
   parseShareQuery,
+  progressQuery,
   type PuzzleSource,
   samePuzzle,
+  SHARE_PARAMS,
   shareQuery,
 } from "../core/share";
 import { parseTheme, type Theme, THEME_LABELS, THEMES } from "../core/theme";
@@ -58,8 +68,17 @@ export const BEST_TIMES_KEY = "sudoku-steriods:best";
 export const LEADERBOARD_KEY = "sudoku-steriods:leaderboard";
 /** The chosen colour theme (see core/theme.ts). */
 export const THEME_KEY = "sudoku-steriods:theme";
-/** URL query parameters that carry a shared puzzle. */
-const SHARE_PARAMS = ["p", "puzzle", "seed", "d", "difficulty"];
+/** The player's name for challenge links (optional). */
+export const NAME_KEY = "sudoku-steriods:name";
+
+/** What the link in the Share panel carries. */
+export type ShareMode = "puzzle" | "challenge" | "progress";
+const SHARE_MODES: ShareMode[] = ["puzzle", "challenge", "progress"];
+const SHARE_MODE_LABELS: Record<ShareMode, string> = {
+  puzzle: "Puzzle",
+  challenge: "Challenge",
+  progress: "Co-op",
+};
 
 export interface AppOptions {
   /** Where the current game and best times are saved. Omit to disable saving. */
@@ -107,6 +126,18 @@ export interface AppHandle {
   requestNewGame(difficulty: Difficulty): void;
   /** Link that opens the current puzzle. */
   shareLink(): string;
+  /**
+   * Link that challenges a friend to this puzzle: with your time once solved
+   * (a race before that) and your name if you gave one.
+   */
+  challengeLink(): string;
+  /** Link that lets a friend carry on from this board, notes and time. */
+  progressLink(): string;
+  /** Open the Share panel showing the given kind of link. */
+  openShare(mode: ShareMode): void;
+  getName(): string;
+  /** Set (and remember) the name put in challenge links. */
+  setName(name: string): void;
   /**
    * Play a pasted puzzle string or share link (asking first if there is
    * progress to lose). Returns an error message, or null on success.
@@ -161,6 +192,10 @@ export function mountApp(
   let notesMode = false;
   /** Game waiting for confirmation, or null when not asking. */
   let pending: PendingGame | null = null;
+  /** Name put in challenge links. */
+  let playerName = cleanName(safeGet(storage, NAME_KEY) ?? "");
+  /** Which link the Share panel shows. */
+  let shareMode: ShareMode = "puzzle";
 
   // --- Build DOM -----------------------------------------------------------
   root.replaceChildren();
@@ -222,7 +257,30 @@ export function mountApp(
   const sharePanel = el("section", "share");
   sharePanel.setAttribute("aria-label", "Share or enter a puzzle");
   sharePanel.hidden = true;
-  const linkLabel = el("label", "share-label", "Link to this puzzle");
+  const modeTabs = el("div", "share-modes");
+  modeTabs.setAttribute("role", "tablist");
+  const modeButtons = new Map<ShareMode, HTMLButtonElement>();
+  for (const m of SHARE_MODES) {
+    const tab = el("button", "share-mode", SHARE_MODE_LABELS[m]);
+    tab.type = "button";
+    tab.setAttribute("role", "tab");
+    tab.dataset.mode = m;
+    modeButtons.set(m, tab);
+    modeTabs.append(tab);
+  }
+  const shareHint = el("p", "share-hint");
+  const nameLabel = el(
+    "label",
+    "share-label share-name-label",
+    "Your name (optional)",
+  );
+  const nameInput = el("input", "share-name");
+  nameInput.type = "text";
+  nameInput.maxLength = NAME_MAX;
+  nameInput.setAttribute("autocomplete", "nickname");
+  nameInput.value = playerName;
+  nameLabel.append(nameInput);
+  const linkLabel = el("label", "share-label", "Link");
   const linkRow = el("div", "share-row");
   const linkInput = el("input", "share-link");
   linkInput.readOnly = true;
@@ -249,7 +307,15 @@ export function mountApp(
   const playButton = el("button", "share-play", "Play");
   playButton.type = "button";
   shareButtons.append(closeShare, playButton);
-  sharePanel.append(linkLabel, enterLabel, shareMessage, shareButtons);
+  sharePanel.append(
+    modeTabs,
+    shareHint,
+    nameLabel,
+    linkLabel,
+    enterLabel,
+    shareMessage,
+    shareButtons,
+  );
 
   const confirmBar = el("div", "confirm");
   confirmBar.setAttribute("role", "alertdialog");
@@ -268,9 +334,13 @@ export function mountApp(
   const timer = el("span", "timer");
   timer.setAttribute("aria-label", "Time");
   const best = el("span", "best");
+  const target = el("span", "target");
   const status = el("p", "status");
   status.setAttribute("role", "status");
-  info.append(timer, best, status);
+  const challengeButton = el("button", "challenge-button", "⚔ Challenge");
+  challengeButton.type = "button";
+  challengeButton.title = "Challenge a friend to beat your time";
+  info.append(timer, best, target, status, challengeButton);
 
   const grid = el("div", "grid");
   grid.setAttribute("role", "grid");
@@ -380,6 +450,29 @@ export function mountApp(
     best.hidden = t === undefined;
     best.textContent = t === undefined ? "" : `Best ${formatTime(t)}`;
     best.title = `Best ${state.difficulty} time`;
+  }
+
+  /** "Beat Dan: 4:32" while playing a challenge. */
+  function renderTarget(): void {
+    const c = state.challenge;
+    const show = c !== undefined && !isComplete(state);
+    target.hidden = !show;
+    if (!show) return;
+    target.textContent =
+      c.time === undefined
+        ? `Racing ${c.name}`
+        : `Beat ${c.name ? `${c.name}: ` : ""}${formatTime(c.time)}`;
+  }
+
+  /** How the solve compares with the challenge, or "" without a time. */
+  function challengeResult(c: Challenge | undefined): string {
+    if (c?.time === undefined) return "";
+    const { outcome, margin } = compareTimes(state.elapsed, c.time);
+    const who = c.name ?? "your friend";
+    if (outcome === "tie") return `Dead heat with ${who}!`;
+    return outcome === "won"
+      ? `You beat ${who} by ${formatTime(margin)}! ⚔`
+      : `${capitalize(who)} was faster by ${formatTime(margin)}.`;
   }
 
   /** Called once, on the move that solves the puzzle. */
@@ -516,15 +609,22 @@ export function mountApp(
     redoButton.disabled = !canRedo(history) || solved;
     renderTimer();
     renderBest();
+    renderTarget();
     app.classList.toggle("solved", solved);
     status.textContent = solved
-      ? solvedNote || `Solved in ${formatTime(state.elapsed)}! 🎉`
+      ? [
+          solvedNote || `Solved in ${formatTime(state.elapsed)}! 🎉`,
+          challengeResult(state.challenge),
+        ]
+          .filter(Boolean)
+          .join(" ")
       : message;
+    challengeButton.hidden = !solved;
     confirmBar.hidden = pending === null;
     if (pending !== null) {
       confirmText.textContent = `${pending.question} This puzzle, its notes and time will be lost.`;
     }
-    linkInput.value = shareLink();
+    renderShare();
   }
 
   function select(i: number): void {
@@ -567,7 +667,11 @@ export function mountApp(
     if (isComplete(state)) return;
     const moved = step(history);
     if (moved === history) return;
-    state = { ...moved.present, elapsed: state.elapsed };
+    state = {
+      ...moved.present,
+      elapsed: state.elapsed,
+      challenge: state.challenge,
+    };
     history = replacePresent(moved, state);
     message = "";
     pending = null;
@@ -645,6 +749,79 @@ export function mountApp(
     return new URL(shareQuery(state), pageUrl).href;
   }
 
+  function challengeLink(): string {
+    const solved = isComplete(state);
+    const query = challengeQuery(state, {
+      ...(solved ? { time: state.elapsed } : {}),
+      ...(playerName ? { name: playerName } : {}),
+    });
+    return new URL(query, pageUrl).href;
+  }
+
+  function progressLink(): string {
+    return new URL(progressQuery(state), pageUrl).href;
+  }
+
+  function currentLink(): string {
+    if (shareMode === "challenge") return challengeLink();
+    if (shareMode === "progress") return progressLink();
+    return shareLink();
+  }
+
+  function shareHintText(): string {
+    if (shareMode === "progress")
+      return "Co-op: your friend carries on from your board, notes and time, and can send it back the same way.";
+    if (shareMode === "challenge")
+      return isComplete(state)
+        ? `Challenge a friend to beat your ${formatTime(state.elapsed)} on this puzzle.`
+        : "Race a friend on this puzzle: each of you plays on your own clock. Solve it first to put your time in the link.";
+    return "Link to this puzzle.";
+  }
+
+  function renderShare(): void {
+    for (const [m, tab] of modeButtons) {
+      tab.setAttribute("aria-selected", String(m === shareMode));
+    }
+    shareHint.textContent = shareHintText();
+    nameLabel.hidden = shareMode !== "challenge";
+    linkInput.value = currentLink();
+  }
+
+  function setShareMode(mode: ShareMode): void {
+    shareMode = mode;
+    shareMessage.textContent = "";
+    renderShare();
+  }
+
+  function openShare(mode: ShareMode): void {
+    setBoardOpen(false);
+    setShareOpen(true);
+    setShareMode(mode);
+  }
+
+  function setName(name: string): void {
+    playerName = cleanName(name);
+    try {
+      storage?.setItem(NAME_KEY, playerName);
+    } catch {
+      // As in save(): the name just won't persist.
+    }
+    renderShare();
+  }
+
+  /** A challenge link for the puzzle already on the board: keep the game. */
+  function attachChallenge(challenge: Challenge): void {
+    state = { ...state, challenge };
+    history = replacePresent(history, state);
+    pending = null;
+    message =
+      challenge.time === undefined
+        ? `Racing ${challenge.name}.`
+        : `${challenge.name ?? "Your friend"}'s time: ${formatTime(challenge.time)}.`;
+    save();
+    render();
+  }
+
   /** Open a shared puzzle; returns an error message or null. */
   function openSource(source: PuzzleSource): string | null {
     let next: GameState;
@@ -654,12 +831,26 @@ export function mountApp(
       return errorText(e);
     }
     if (samePuzzle(next, state)) {
-      message = "You're already playing this puzzle.";
-      render();
+      if (source.progress && !sameProgress(next, state)) {
+        requestGame({
+          question: "Load the shared progress on this puzzle?",
+          start: () => next,
+        });
+      } else if (source.challenge) {
+        attachChallenge(source.challenge);
+      } else {
+        message = "You're already playing this puzzle.";
+        render();
+      }
       return null;
     }
+    const who = source.challenge?.name;
     requestGame({
-      question: `Play the shared ${next.difficulty} puzzle?`,
+      question: source.progress
+        ? `Carry on with the shared ${next.difficulty} puzzle?`
+        : source.challenge
+          ? `Take on ${who ? `${who}'s` : "the"} ${next.difficulty} challenge?`
+          : `Play the shared ${next.difficulty} puzzle?`,
       start: () => next,
     });
     return null;
@@ -679,7 +870,7 @@ export function mountApp(
     sharePanel.hidden = !open;
     shareButton.setAttribute("aria-expanded", String(open));
     shareMessage.textContent = "";
-    if (open) linkInput.value = shareLink();
+    if (open) renderShare();
   }
 
   function playEntered(): void {
@@ -693,7 +884,7 @@ export function mountApp(
   }
 
   async function copyLink(): Promise<void> {
-    const link = shareLink();
+    const link = currentLink();
     try {
       if (!options.clipboard) throw new Error("no clipboard");
       await options.clipboard.writeText(link);
@@ -738,6 +929,12 @@ export function mountApp(
     setShareOpen(sharePanel.hidden === true),
   );
   closeShare.addEventListener("click", () => setShareOpen(false));
+  modeTabs.addEventListener("click", (e) => {
+    const tab = (e.target as HTMLElement).closest<HTMLElement>(".share-mode");
+    if (tab?.dataset.mode) setShareMode(tab.dataset.mode as ShareMode);
+  });
+  nameInput.addEventListener("input", () => setName(nameInput.value));
+  challengeButton.addEventListener("click", () => openShare("challenge"));
   playButton.addEventListener("click", playEntered);
   copyButton.addEventListener("click", () => void copyLink());
   boardButton.addEventListener("click", () =>
@@ -839,6 +1036,11 @@ export function mountApp(
     newGame: startNewGame,
     requestNewGame,
     shareLink,
+    challengeLink,
+    progressLink,
+    openShare,
+    getName: () => playerName,
+    setName,
     openPuzzle,
     getTheme: () => theme,
     setTheme,

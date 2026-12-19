@@ -1,3 +1,12 @@
+import {
+  applyProgress,
+  type Challenge,
+  challengeParams,
+  parseChallenge,
+  parseProgress,
+  type Progress,
+  progressParams,
+} from "./challenge";
 import { CELLS, type Grid, parseGrid, serializeGrid } from "./board";
 import { type GameState, newGame } from "./game";
 import { type Difficulty, DIFFICULTIES } from "./generator";
@@ -7,11 +16,28 @@ import { hasConflicts } from "./validate";
 
 /**
  * Where a shared puzzle comes from: a generator seed + difficulty
- * (`?seed=123&d=hard`) or the puzzle itself (`?p=<81 chars>`).
+ * (`?seed=123&d=hard`) or the puzzle itself (`?p=<81 chars>`). A link can
+ * also carry a friend's challenge (`&vs=272&by=Dan`) or someone's progress
+ * to carry on from (`&v=<81 chars>&n=<notes>&t=<seconds>`).
  */
-export type PuzzleSource =
+export type PuzzleSource = (
   | { kind: "seed"; seed: number; difficulty: Difficulty }
-  | { kind: "puzzle"; givens: Grid };
+  | { kind: "puzzle"; givens: Grid }
+) & { challenge?: Challenge; progress?: Progress };
+
+/** Query parameters that may belong to a shared puzzle link. */
+export const SHARE_PARAMS = [
+  "p",
+  "puzzle",
+  "seed",
+  "d",
+  "difficulty",
+  "vs",
+  "by",
+  "v",
+  "n",
+  "t",
+];
 
 /**
  * Read a puzzle source from a URL query string (with or without the leading
@@ -20,6 +46,18 @@ export type PuzzleSource =
  */
 export function parseShareQuery(query: string): PuzzleSource | null {
   const params = new URLSearchParams(query);
+  const base = parseBase(params);
+  if (!base) return null;
+  const challenge = parseChallenge(params);
+  const progress = parseProgress(params);
+  return {
+    ...base,
+    ...(challenge ? { challenge } : {}),
+    ...(progress ? { progress } : {}),
+  };
+}
+
+function parseBase(params: URLSearchParams): PuzzleSource | null {
   const p = params.get("p") ?? params.get("puzzle");
   if (p !== null) return { kind: "puzzle", givens: parseGrid(p) };
   const seed = params.get("seed");
@@ -77,11 +115,18 @@ export function gameFromPuzzle(givens: Grid): GameState {
   };
 }
 
-/** Build a fresh game from a source. Throws if the puzzle is unusable. */
+/**
+ * Build a game from a source, with its challenge and progress if any.
+ * Throws if the puzzle is unusable or the progress doesn't fit it.
+ */
 export function gameFromSource(source: PuzzleSource): GameState {
-  return source.kind === "seed"
-    ? newGame(source.difficulty, source.seed)
-    : gameFromPuzzle(source.givens);
+  let game =
+    source.kind === "seed"
+      ? newGame(source.difficulty, source.seed)
+      : gameFromPuzzle(source.givens);
+  if (source.progress) game = applyProgress(game, source.progress);
+  if (source.challenge) game = { ...game, challenge: source.challenge };
+  return game;
 }
 
 /**
@@ -91,6 +136,16 @@ export function gameFromSource(source: PuzzleSource): GameState {
  */
 export function shareQuery(state: GameState): string {
   return `?p=${serializeGrid(state.givens)}`;
+}
+
+/** Link query that challenges a friend to this puzzle (`?p=...&vs=..&by=..`). */
+export function challengeQuery(state: GameState, challenge: Challenge): string {
+  return shareQuery(state) + challengeParams(challenge);
+}
+
+/** Link query that lets a friend carry on from this board (co-op). */
+export function progressQuery(state: GameState): string {
+  return shareQuery(state) + progressParams(state);
 }
 
 /** True when two games are on the same puzzle. */

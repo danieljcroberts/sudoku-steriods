@@ -13,6 +13,7 @@ import {
   BEST_TIMES_KEY,
   LEADERBOARD_KEY,
   mountApp,
+  NAME_KEY,
   STORAGE_KEY,
   THEME_KEY,
 } from "./app";
@@ -710,6 +711,150 @@ describe("app", () => {
       expect(root.querySelector<HTMLElement>(".confirm")!.hidden).toBe(false);
       button(".confirm-no").click();
       expect(app.getState().values[2]).toBe(4);
+    });
+
+    describe("challenges and co-op", () => {
+      const status = () => root.querySelector(".status")!.textContent;
+      const target = () => root.querySelector<HTMLElement>(".target")!;
+      function solveRest(): void {
+        const solution = parseGrid(EASY_SOLUTION);
+        for (let i = 0; i < 81; i++) {
+          if (app.getState().values[i] !== 0) continue;
+          app.select(i);
+          app.input(solution[i]!);
+        }
+      }
+      function withTime(seconds: number): void {
+        // Solve with a known clock: save the game with that time and reload.
+        storage.setItem(
+          STORAGE_KEY,
+          serializeGame({ ...app.getState(), elapsed: seconds }),
+        );
+        remount(BASE);
+      }
+
+      it("challenges a friend with your solve time and name", () => {
+        storage.setItem(STORAGE_KEY, serializeGame(knownGame()));
+        remount(BASE);
+        app.setName("  Dan ");
+        expect(storage.getItem(NAME_KEY)).toBe("Dan");
+        // Before solving, the link is a race (no time).
+        expect(app.challengeLink()).toBe(`${BASE}?p=${EASY_PUZZLE}&by=Dan`);
+        expect(button(".challenge-button").hidden).toBe(true);
+        withTime(272);
+        solveRest();
+        expect(app.challengeLink()).toBe(
+          `${BASE}?p=${EASY_PUZZLE}&vs=272&by=Dan`,
+        );
+        const challenge = button(".challenge-button");
+        expect(challenge.hidden).toBe(false);
+        challenge.click();
+        expect(root.querySelector<HTMLElement>(".share")!.hidden).toBe(false);
+        expect(root.querySelector<HTMLInputElement>(".share-link")!.value).toBe(
+          app.challengeLink(),
+        );
+        expect(root.querySelector(".share-hint")!.textContent).toMatch(/4:32/);
+        const name = root.querySelector<HTMLInputElement>(".share-name")!;
+        expect(name.value).toBe("Dan");
+        name.value = "Sam";
+        name.dispatchEvent(new Event("input"));
+        expect(root.querySelector<HTMLInputElement>(".share-link")!.value).toBe(
+          `${BASE}?p=${EASY_PUZZLE}&vs=272&by=Sam`,
+        );
+      });
+
+      it("opens a challenge link, shows the target and the result", () => {
+        storage.setItem(STORAGE_KEY, serializeGame(newGame("medium", 42)));
+        const replaced = remount(`${BASE}?p=${EASY_PUZZLE}&vs=272&by=Dan`);
+        expect(replaced).toEqual([BASE]);
+        expect(app.getState().challenge).toEqual({ time: 272, name: "Dan" });
+        expect(target().hidden).toBe(false);
+        expect(target().textContent).toBe("Beat Dan: 4:32");
+        withTime(231);
+        expect(target().textContent).toBe("Beat Dan: 4:32"); // saved
+        solveRest();
+        expect(target().hidden).toBe(true);
+        expect(status()).toMatch(/Solved in 3:51!.*You beat Dan by 0:41!/);
+      });
+
+      it("reports a loss", () => {
+        remount(`${BASE}?p=${EASY_PUZZLE}&vs=100`);
+        expect(target().textContent).toBe("Beat 1:40");
+        withTime(112);
+        solveRest();
+        expect(status()).toMatch(/Your friend was faster by 0:12\./);
+      });
+
+      it("asks before a challenge replaces a game with progress", () => {
+        storage.setItem(STORAGE_KEY, serializeGame(newGame("medium", 42)));
+        remount(BASE);
+        app.select(app.getState().values.indexOf(0));
+        app.input(1);
+        remount(`${BASE}?p=${EASY_PUZZLE}&vs=100&by=Dan`);
+        expect(root.querySelector(".confirm")!.textContent).toMatch(
+          /Take on Dan's easy challenge\?/,
+        );
+        button(".confirm-yes").click();
+        expect(app.getState().challenge).toEqual({ time: 100, name: "Dan" });
+      });
+
+      it("adds a reply to the puzzle already solved", () => {
+        withTime(200);
+        solveRest();
+        remount(`${BASE}?p=${EASY_PUZZLE}&vs=260&by=Sam`);
+        expect(app.getState().values).toEqual(parseGrid(EASY_SOLUTION));
+        expect(status()).toMatch(/You beat Sam by 1:00!/);
+      });
+
+      it("keeps the challenge through undo", () => {
+        remount(`${BASE}?p=${EASY_PUZZLE}&vs=100&by=Dan`);
+        app.select(2);
+        app.input(4);
+        app.undo();
+        expect(app.getState().challenge).toEqual({ time: 100, name: "Dan" });
+      });
+
+      it("passes the board to a friend and back (co-op)", () => {
+        app.select(2);
+        app.input(4);
+        app.setNotesMode(true);
+        app.select(3);
+        app.input(6);
+        const link = app.progressLink();
+        expect(link).toMatch(/&v=\d{81}&n=[\w-]{122}/);
+        button(".share-toggle").click();
+        button('.share-mode[data-mode="progress"]').click();
+        expect(root.querySelector<HTMLInputElement>(".share-link")!.value).toBe(
+          link,
+        );
+        const mine = app.getState();
+
+        // The friend has nothing saved yet: the board opens straight away.
+        storage = new MemoryStorage();
+        remount(link);
+        expect(app.getState().values).toEqual(mine.values);
+        expect(app.getState().notes).toEqual(mine.notes);
+        app.setNotesMode(false);
+        app.select(5);
+        app.input(8);
+        const back = app.progressLink();
+
+        // Back on the first phone: same puzzle, so ask before loading it.
+        storage.setItem(STORAGE_KEY, serializeGame(mine));
+        remount(back);
+        expect(root.querySelector(".confirm")!.textContent).toMatch(
+          /shared progress/,
+        );
+        button(".confirm-yes").click();
+        expect(app.getState().values[5]).toBe(8);
+        expect(app.getState().values[2]).toBe(4);
+      });
+
+      it("reports progress that doesn't fit the puzzle", () => {
+        const bad = "1" + EASY_PUZZLE.slice(1).replace(/\./g, "0");
+        remount(`${BASE}?p=${EASY_PUZZLE}&v=${bad}`);
+        expect(status()).toMatch(/Couldn't open.*match/);
+      });
     });
   });
 

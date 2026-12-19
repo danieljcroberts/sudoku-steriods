@@ -27,6 +27,7 @@ src/core/   pure game logic: no DOM, no window, no localStorage
   records.ts    best (fastest) solve time per difficulty: recordTime + save/load
   leaderboard.ts top 10 solves per difficulty: addEntry (returns rank) + save/load, migration from best times
   theme.ts      THEMES (auto/light/dark/sepia/contrast), labels, parseTheme for saved values
+  challenge.ts  challenge (`vs`/`by`) and co-op progress (`v`/`n`/`t`) link params, notes packing, time comparison
   share.ts      share links (?p=<81 chars>, ?seed=N&d=hard) and pasted puzzles -> GameState
   fixtures.ts   known puzzles for tests
 src/ui/     plain-DOM UI
@@ -63,6 +64,9 @@ src/main.ts entry point (mounts the app with window.localStorage)
 - A pasted/linked puzzle must have exactly one solution; its difficulty is `rateDifficulty` (the rater's verdict, or "expert" if the rater can't solve it). Custom puzzles get `seed: 0`.
 - On start, `mountApp` reads `options.url`; a shared puzzle replaces the game (via the same confirm bar as "New game" when there is progress; kept as is when it's the puzzle already being played), then `replaceUrl` strips the share params so a reload resumes the saved game. Links are built relative to `options.url`, so they work under any sub-path.
 - The global keydown handler ignores events from inputs/textareas so typing a puzzle doesn't enter digits.
+- The Share panel has three tabs: Puzzle (`?p=`), Challenge and Co-op. All link params are listed in `SHARE_PARAMS` (`share.ts`) and stripped after opening.
+- Challenge: `?p=...&vs=<seconds>&by=<name>` (`src/core/challenge.ts`). `vs` is only added once the sender has solved the puzzle (before that it is a race link); `by` is the optional name from the name box, saved under `sudoku-steriods:name` and cleaned with `cleanName` (max 20 chars). Opening one sets `GameState.challenge` (`{ time?, name? }`, optional, validated in `deserializeGame`, kept through undo). The info bar shows "Beat Dan: 4:32" while playing; the solved message adds won/lost/tie. Opening a challenge for the puzzle already on the board just attaches it (so a friend's reply shows the result straight away). Times in links are trusted. After a solve, the ⚔ Challenge button opens the panel on the Challenge tab.
+- Co-op ("pass the board"): `?p=...&v=<81 digits>&n=<notes>&t=<seconds>`. `n` packs 81 × 9 note bits into 122 base64url chars and is left out when there are no notes. `applyProgress` throws if `v` doesn't keep the givens. A progress link for the puzzle being played asks first (same confirm bar) unless the board is identical. Live play (both at once) would need a server and isn't built.
 
 ## PWA / offline
 
