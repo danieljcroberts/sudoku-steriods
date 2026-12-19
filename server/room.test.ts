@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { PROTOCOL_VERSION } from "../src/core/live";
 import { Room } from "./room";
 
 const A = "aaaa1111";
@@ -21,6 +22,7 @@ describe("room", () => {
       type: "welcome",
       log: [],
       online: [A],
+      v: PROTOCOL_VERSION,
     });
     expect(JSON.parse(joined)).toEqual({ type: "joined", from: A });
     const r = room.receive(A, move(2, 4));
