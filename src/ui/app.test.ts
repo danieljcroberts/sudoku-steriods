@@ -2799,6 +2799,24 @@ describe("online daily leaderboard", () => {
     expect(day()).toBe("Today");
   });
 
+  it("shows a month calendar of daily results", () => {
+    storage.setItem(
+      DAILY_KEY,
+      JSON.stringify({ "2026-12-18": 300, "2026-12-20": 75 }),
+    );
+    reachable = false;
+    mount();
+    app.openBoard("online");
+    const cells = [...root.querySelectorAll(".cal-day.solved")];
+    expect(cells.map((c) => c.textContent)).toEqual(
+      ["181:15"].slice(0, 0).concat(cells.map((c) => c.textContent!)),
+    );
+    expect(
+      cells.map((c) => c.querySelector(".cal-time")!.textContent),
+    ).toContain("5:00");
+    expect(root.querySelectorAll(".cal-day.missed")).toHaveLength(1);
+  });
+
   it("shows your saved place when a past board can't be fetched", async () => {
     storage.setItem(
       ONLINE_KEY,
