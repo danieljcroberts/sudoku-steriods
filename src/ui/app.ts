@@ -2875,6 +2875,15 @@ export function mountApp(
     }
   }
   document.addEventListener("keydown", onKey);
+  /** Leaving the app (switching tabs/apps, locking the phone) pauses it, so
+   * the board stays covered until the player is back and taps Resume. */
+  function onVisibility(): void {
+    if (!document.hidden || paused || !canPause()) return;
+    paused = true;
+    message = "";
+    render();
+  }
+  document.addEventListener("visibilitychange", onVisibility);
   const timerId = setInterval(tick, 1000);
 
   applyTheme();
@@ -2966,6 +2975,7 @@ export function mountApp(
       clearInterval(timerId);
       clearTimeout(pressTimer);
       document.removeEventListener("keydown", onKey);
+      document.removeEventListener("visibilitychange", onVisibility);
       root.replaceChildren();
     },
   };
