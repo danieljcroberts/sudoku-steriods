@@ -20,9 +20,9 @@ src/core/   pure game logic: no DOM, no window, no localStorage
   validate.ts   findConflicts / isSolved
   solver.ts     bitmask backtracking solver (MRV); countSolutions(limit) for uniqueness checks
   random.ts     seeded PRNG (mulberry32) + shuffle
-  rater.ts      ratePuzzle(grid, max?): human-style logic solver (singles .. swordfish), reports the hardest technique needed
+  rater.ts      ratePuzzle(grid, max?): human-style logic solver (singles .. X-chains), reports the hardest technique needed
   hint.ts       findHint(values, solution): wrong digit first, else the rater's next placement (nextPlacement) and the eliminations before it, else the cell with fewest options; hintText(hint, level) / hintCells
-  generator.ts  DIFFICULTIES (beginner..expert); generatePuzzle(difficulty, seed): full grid, then remove clues while the rater can still solve it; retry until the rating matches
+  generator.ts  DIFFICULTIES (beginner..extreme); generatePuzzle(difficulty, seed): full grid, then remove clues while the rater can still solve it; retry until the rating matches
   history.ts    immutable undo/redo History<T> (past / present / future)
   saved-history.ts serializeHistory/deserializeHistory: undo/redo steps saved next to the game (values + packed notes per step)
   game.ts       immutable GameState (givens/values/solution) + save/load validation
@@ -83,7 +83,7 @@ src/main.ts entry point (mounts the app with window.localStorage)
 
 - "Share" opens a panel with a link to the current puzzle and a box to paste a puzzle (81 chars, `.`/`0` blank, whitespace ignored) or a link.
 - Share links always use the puzzle itself (`?p=...`), not the seed, so they survive generator changes. Seed links (`?seed=123&d=hard`, `d` defaults to easy) are accepted too.
-- A pasted/linked puzzle must have exactly one solution; its difficulty is `rateDifficulty` (the rater's verdict, or "expert" if the rater can't solve it). Custom puzzles get `seed: 0`.
+- A pasted/linked puzzle must have exactly one solution; its difficulty is `rateDifficulty` (the rater's verdict, or "extreme" if the rater can't solve it). Custom puzzles get `seed: 0`.
 - On start, `mountApp` reads `options.url`; a shared puzzle replaces the game (via the same confirm bar as "New game" when there is progress; kept as is when it's the puzzle already being played), then `replaceUrl` strips the share params so a reload resumes the saved game. Links are built relative to `options.url`, so they work under any sub-path.
 - "Send…" (next to Copy) opens the native share sheet with the current tab's link and a short text (`shareText`). It only exists when `mountApp` gets the `share` option (`main.ts` passes `navigator.share` when the browser has it). Closing the sheet (`AbortError`) does nothing; any other failure falls back to Copy.
 - The global keydown handler ignores events from inputs/textareas so typing a puzzle doesn't enter digits.
@@ -120,9 +120,10 @@ Difficulty is the hardest solving technique a puzzle needs (`src/core/rater.ts`,
 - easy: naked and hidden singles only (and at least `MIN_CLUES.easy` = 36 givens)
 - medium: also locked candidates, naked/hidden pairs and triples
 - hard: also X-wing, Y-wing, swordfish
-- expert: needs more than any technique the rater knows. `ratePuzzle` reports `difficulty: null` (unsolved) for these; `rateDifficulty(grid)` turns that into "expert" for puzzles already known to be unique (shared/pasted puzzles use it too).
+- expert: also XYZ-wing, simple colouring (colour wrap and colour trap, clusters of 4+ cells), X-chains (alternating strong/weak links on one digit, found breadth-first)
+- extreme: needs more than any technique the rater knows. `ratePuzzle` reports `difficulty: null` (unsolved) for these; `rateDifficulty(grid)` turns that into "extreme" for puzzles already known to be unique (shared/pasted puzzles use it too).
 
-Every beginner..hard puzzle can be solved by these techniques without guessing, which also proves the solution is unique. Expert puzzles are dug with `countSolutions` instead (uniqueness only) and kept when the rater gets stuck, about 1 in 2 attempts (~40 ms). The generator digs a random solved grid as far as logic of the chosen level allows, then keeps it only if it actually needs that level (about 1 in 8 attempts for hard, so a hard puzzle takes ~150 ms on a desktop). If you add a technique, add it to `STEPS` in order of difficulty and add a fixture puzzle that needs it to `rater.test.ts`.
+Every beginner..expert puzzle can be solved by these techniques without guessing, which also proves the solution is unique. Extreme puzzles are dug with `countSolutions` instead (uniqueness only) and kept when the rater gets stuck, about 1 in 3 attempts (~30 ms). The generator digs a random solved grid as far as logic of the chosen level allows, then keeps it only if it actually needs that level (about 1 in 11 attempts for hard, 1 in 6 for expert, so either takes ~150 ms on a desktop). Adding techniques after the hard ones only changes expert/extreme puzzles (and the Sunday daily): beginner..hard generation follows exactly the same path. Saves, leaderboards and stats from before extreme existed keep their old "expert" entries, which covered both. If you add a technique, add it to `STEPS` in order of difficulty and add a fixture puzzle that needs it to `rater.test.ts`.
 
 ## Deploy / Android
 

@@ -42,11 +42,11 @@ describe("generator", () => {
         if (difficulty === "easy" || difficulty === "beginner")
           expect(countClues(puzzle)).toBe(MIN_CLUES[difficulty]);
         // The hardest technique needed matches the difficulty, and logic alone
-        // reaches the stored solution (except for expert, which needs more
+        // reaches the stored solution (except for extreme, which needs more
         // than the rater's techniques).
         expect(rateDifficulty(puzzle)).toBe(difficulty);
         const rating = ratePuzzle(puzzle);
-        expect(rating.solved).toBe(difficulty !== "expert");
+        expect(rating.solved).toBe(difficulty !== "extreme");
         if (rating.solved)
           expect(serializeGrid(rating.grid)).toBe(serializeGrid(solution));
       });
@@ -60,6 +60,7 @@ describe("generator", () => {
       "medium",
       "hard",
       "expert",
+      "extreme",
     ]);
     expect(MIN_CLUES.beginner).toBe(BEGINNER_CLUES);
     expect(MIN_CLUES.beginner).toBeGreaterThan(MIN_CLUES.easy);

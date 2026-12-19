@@ -40,6 +40,9 @@ export const TECHNIQUE_NAMES: Record<Technique, string> = {
   xWing: "X-wing",
   yWing: "Y-wing",
   swordfish: "swordfish",
+  xyzWing: "XYZ-wing",
+  simpleColouring: "simple colouring",
+  xChain: "X-chain",
 };
 
 /**
@@ -137,6 +140,12 @@ function where(s: StepInfo): string {
       return `a ${name} on ${s.digits[0]}`;
     case "yWing":
       return `a ${name}`;
+    case "xyzWing":
+      return `an ${name}`;
+    case "simpleColouring":
+      return `${name} on ${s.digits[0]}`;
+    case "xChain":
+      return `an ${name} on ${s.digits[0]}`;
     default:
       return `a ${name} in ${unitName(s.units[0]!)}`;
   }
@@ -158,6 +167,12 @@ function explain(s: StepInfo): string {
       return `In ${unitName(s.units[0]!)}, ${ds} only fit in the dashed cells, so those cells can't hold anything else.`;
     case "yWing":
       return `Y-wing: whatever goes in ${cellName(s.cells[0]!)}, one of the other dashed cells is ${ds}, so no cell that sees both of them can be ${ds}.`;
+    case "xyzWing":
+      return `XYZ-wing: whichever digit goes in ${cellName(s.cells[0]!)}, one of the dashed cells is ${ds}, so no cell that sees all three can be ${ds}.`;
+    case "simpleColouring":
+      return `Simple colouring: the dashed cells are linked in pairs that are the only two places for ${ds} in a row, column or box. Colour them alternately: one colour is all ${ds}s, the other has none. A cell that sees both colours can't be ${ds}, and a colour with two cells in one row, column or box can't be the ${ds}s.`;
+    case "xChain":
+      return `X-chain: along the dashed cells, ${ds} alternates between "must be here" and "can't be here", so it is at one end of the chain or the other. No cell that sees both ends can be ${ds}.`;
     default:
       return "";
   }

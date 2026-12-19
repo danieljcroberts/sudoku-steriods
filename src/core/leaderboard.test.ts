@@ -112,13 +112,13 @@ describe("leaderboard", () => {
         { seconds: 20 },
       ],
       medium: "nope",
-      extreme: [{ seconds: 1 }],
+      nightmare: [{ seconds: 1 }],
       hard: Array.from({ length: 15 }, (_, i) => ({ seconds: 100 - i })),
     });
     const board = deserializeLeaderboard(text)!;
     expect(board.easy).toEqual([{ seconds: 20 }, { seconds: 50 }]);
     expect(board.medium).toBeUndefined();
-    expect(board).not.toHaveProperty("extreme");
+    expect(board).not.toHaveProperty("nightmare");
     expect(board.hard).toHaveLength(LEADERBOARD_SIZE);
     expect(board.hard![0]!.seconds).toBe(86);
   });

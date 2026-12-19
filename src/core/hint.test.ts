@@ -3,23 +3,33 @@ import { parseGrid } from "./board";
 import {
   EASY_PUZZLE,
   EASY_SOLUTION,
+  EXPERT_NEEDS,
   HARD_PUZZLE,
   HARD_SOLUTION,
 } from "./fixtures";
-import { findHint, hintCells, hintText, unitName } from "./hint";
+import {
+  findHint,
+  hintCells,
+  hintText,
+  TECHNIQUE_NAMES,
+  unitName,
+} from "./hint";
+import { candidatesOf, type Technique } from "./rater";
 
 // Needs a naked pair (see rater.test.ts): "puzzle solution".
 const PAIR =
   ".569.....1...236.823.....9.....6..3.....31..4...5....99....5.8..4........27.46... 856917243179423658234658197482769531795231864613584729961375482548192376327846915";
 
-/** Fill hints until one needs more than a single. */
-function untilPattern(puzzle: string, solution: string) {
+/** Fill hints until one needs more than a single (or a given technique). */
+function untilPattern(puzzle: string, solution: string, technique?: Technique) {
   let grid = parseGrid(puzzle);
   const sol = parseGrid(solution);
   for (;;) {
     const hint = findHint(grid, sol);
     if (hint?.kind !== "step") throw new Error("no pattern hint");
-    if (hint.before.length > 0) return hint;
+    const last = hint.before.at(-1);
+    if (last && (!technique || last.technique === technique))
+      return { hint, grid };
     grid = [...grid];
     grid[hint.cell] = hint.digit;
   }
@@ -46,7 +56,7 @@ describe("findHint", () => {
 
   it("explains the pattern that leads to the next single", () => {
     const [puzzle, solution] = PAIR.split(" ") as [string, string];
-    const hint = untilPattern(puzzle, solution);
+    const { hint } = untilPattern(puzzle, solution);
     const last = hint.before.at(-1)!;
     expect(hintText(hint, 1)).toMatch(
       /^Look for .* \(dashed cells\)\. That leads to a (naked|hidden) single/,
@@ -56,6 +66,29 @@ describe("findHint", () => {
     );
     expect(hintCells(hint).pattern).toEqual(last.cells);
   });
+
+  for (const technique of ["xyzWing", "simpleColouring", "xChain"] as const) {
+    it(`names and explains a ${technique}`, () => {
+      const [puzzle, solution] = EXPERT_NEEDS[technique].split(" ") as [
+        string,
+        string,
+      ];
+      const { hint, grid } = untilPattern(puzzle, solution, technique);
+      const last = hint.before.at(-1)!;
+      expect(hintText(hint, 1)).toContain(TECHNIQUE_NAMES[technique]);
+      expect(hintText(hint, 1)).toContain("(dashed cells)");
+      expect(hintText(hint, 2)).toMatch(
+        new RegExp(`^${TECHNIQUE_NAMES[technique]}: .*${last.digits[0]}`, "i"),
+      );
+      expect(hintCells(hint).pattern).toEqual(last.cells);
+      if (technique === "xyzWing") {
+        // The pivot comes first and has three candidates.
+        expect(count(candidatesOf(grid)[last.cells[0]!]!)).toBe(3);
+      } else {
+        expect(last.cells.length).toBeGreaterThanOrEqual(3);
+      }
+    });
+  }
 
   it("points at a wrong digit first", () => {
     const values = parseGrid(EASY_PUZZLE);
@@ -82,3 +115,9 @@ describe("findHint", () => {
     expect(findHint(solved, solved)).toBeNull();
   });
 });
+
+function count(mask: number): number {
+  let n = 0;
+  for (let m = mask; m; m &= m - 1) n++;
+  return n;
+}

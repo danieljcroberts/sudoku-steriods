@@ -46,7 +46,9 @@ describe("best times", () => {
     expect(deserializeBestTimes("[1,2]")).toEqual({});
     expect(deserializeBestTimes("null")).toEqual({});
     expect(
-      deserializeBestTimes('{"easy":"5","medium":-3,"hard":42.7,"extreme":1}'),
+      deserializeBestTimes(
+        '{"easy":"5","medium":-3,"hard":42.7,"nightmare":1}',
+      ),
     ).toEqual({ hard: 42 });
   });
 });
