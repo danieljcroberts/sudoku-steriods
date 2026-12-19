@@ -57,6 +57,14 @@ describe("game", () => {
     expect(deserializeGame(serializeGame(g))).toEqual(g);
   });
 
+  it("keeps a valid daily day and drops a bad one", () => {
+    const g = { ...knownGame(), daily: "2026-12-19" };
+    expect(deserializeGame(serializeGame(g))!.daily).toBe("2026-12-19");
+    const bad = deserializeGame(JSON.stringify({ ...knownGame(), daily: 7 }));
+    expect(bad).not.toBeNull();
+    expect(bad!.daily).toBeUndefined();
+  });
+
   it("keeps a valid challenge and drops a bad one", () => {
     const g = { ...knownGame(), challenge: { time: 272, name: "Dan" } };
     expect(deserializeGame(serializeGame(g))).toEqual(g);

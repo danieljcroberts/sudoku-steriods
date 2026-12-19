@@ -7,12 +7,14 @@ import {
   HARD_PUZZLE,
   knownGame,
 } from "../core/fixtures";
+import { dailyGame } from "../core/daily";
 import { newGame, serializeGame, setCell, toggleNote } from "../core/game";
 import type { SocketLike } from "./live";
 import { Room } from "../../server/room";
 import {
   type AppHandle,
   BEST_TIMES_KEY,
+  DAILY_KEY,
   LEADERBOARD_KEY,
   LIVE_KEY,
   mountApp,
@@ -453,6 +455,83 @@ describe("app", () => {
       remount(30);
       solve();
       expect(app.getBestTimes()).toEqual({ easy: 30 });
+    });
+  });
+
+  describe("daily puzzle", () => {
+    const MONDAY = "2026-12-21";
+    function remount(): void {
+      app.destroy();
+      app = mountApp(root, {
+        storage,
+        nextSeed: () => 99,
+        now: () => new Date(2026, 11, 21, 10, 30),
+      });
+    }
+    function solve(): void {
+      const { givens, solution } = app.getState();
+      for (let i = 0; i < 81; i++) {
+        if (givens[i] !== 0) continue;
+        app.select(i);
+        app.input(solution[i]!);
+      }
+    }
+    const status = () => root.querySelector(".status")!.textContent;
+    const label = () => root.querySelector<HTMLElement>(".daily-label")!;
+
+    it("starts today's puzzle from the 📅 button", () => {
+      remount();
+      expect(label().hidden).toBe(true);
+      button(".daily-button").click();
+      const state = app.getState();
+      expect(state.daily).toBe(MONDAY);
+      expect(state.givens).toEqual(dailyGame(MONDAY).givens);
+      expect(state.difficulty).toBe("easy");
+      expect(label().hidden).toBe(false);
+      expect(label().textContent).toBe("📅 Mon 21 Dec");
+      expect(status()).toMatch(/same grid for everyone today/);
+      // Pressing it again keeps the game.
+      app.select(state.givens.indexOf(0));
+      app.input(state.solution[state.givens.indexOf(0)]!);
+      const played = app.getState();
+      button(".daily-button").click();
+      expect(app.getState()).toBe(played);
+      expect(status()).toMatch(/This is today's daily puzzle/);
+    });
+
+    it("asks first when there is progress", () => {
+      remount();
+      app.select(2);
+      app.input(4);
+      button(".daily-button").click();
+      expect(app.getState().daily).toBeUndefined();
+      expect(root.querySelector<HTMLElement>(".confirm")!.hidden).toBe(false);
+      expect(root.querySelector(".confirm-text")!.textContent).toMatch(
+        /today's daily puzzle \(easy\)/,
+      );
+      button(".confirm-yes").click();
+      expect(app.getState().daily).toBe(MONDAY);
+    });
+
+    it("records the first solve, the streak and survives a reload", () => {
+      storage.setItem(
+        DAILY_KEY,
+        JSON.stringify({ "2026-12-19": 300, "2026-12-20": 200 }),
+      );
+      remount();
+      button(".daily-button").click();
+      expect(button(".daily-button").textContent).toBe("📅");
+      solve();
+      expect(status()).toMatch(/Daily done: 3 days in a row! 🔥/);
+      const results = { "2026-12-19": 300, "2026-12-20": 200, [MONDAY]: 0 };
+      expect(app.getDailyResults()).toEqual(results);
+      expect(JSON.parse(storage.getItem(DAILY_KEY)!)).toEqual(results);
+      expect(button(".daily-button").textContent).toBe("📅✓");
+
+      remount();
+      expect(app.getState().daily).toBe(MONDAY);
+      button(".daily-button").click();
+      expect(status()).toMatch(/A new one comes tomorrow/);
     });
   });
 

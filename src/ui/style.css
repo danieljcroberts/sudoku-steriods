@@ -167,9 +167,10 @@ body {
   color: var(--fg);
 }
 
-.toolbar .leaderboard-toggle {
+.toolbar .leaderboard-toggle,
+.toolbar .daily-button {
   flex: 0 0 auto;
-  padding: 10px 12px;
+  padding: 10px 8px;
 }
 
 .toolbar .share-toggle[aria-expanded="true"],
@@ -752,4 +753,10 @@ body {
 /* Live modes hide Play: let Close take the row. */
 .share-buttons:has(.share-play[hidden]) {
   grid-template-columns: 1fr;
+}
+
+.daily-label {
+  color: var(--subtle);
+  font-size: 0.85em;
+  white-space: nowrap;
 }
