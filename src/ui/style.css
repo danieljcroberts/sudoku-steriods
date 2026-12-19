@@ -889,6 +889,29 @@ body {
   font-weight: 600;
 }
 
+.online-report {
+  flex: none;
+  font-size: 0.8rem;
+  min-width: 32px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.online-report.armed {
+  border-color: var(--warn);
+  color: var(--fg);
+}
+
+.online-report:disabled {
+  border-color: transparent;
+  background: none;
+  cursor: default;
+}
+
 .online-gap {
   padding: 2px 8px;
   color: var(--muted);

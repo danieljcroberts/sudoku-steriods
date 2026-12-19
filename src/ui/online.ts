@@ -1,5 +1,6 @@
 import {
   type OnlineBoard,
+  type Report,
   parseOnlineBoard,
   parseSubmitResult,
   parseTicket,
@@ -80,6 +81,19 @@ export class OnlineScores {
   async remove(day: string, id: string): Promise<boolean> {
     const r = await this.call(scoresUrl(this.base, day, "/delete"), { id });
     return r?.status === 200;
+  }
+
+  /**
+   * Flag a name on `day`'s board. "ok" when counted, "gone" when the row
+   * isn't on the board any more, "offline" when there was no answer.
+   */
+  async report(
+    day: string,
+    report: Report,
+  ): Promise<"ok" | "gone" | "offline"> {
+    const r = await this.call(scoresUrl(this.base, day, "/report"), report);
+    if (!r || r.status >= 500) return "offline";
+    return r.status === 200 ? "ok" : "gone";
   }
 
   async board(day: string, id: string): Promise<OnlineBoard | null> {

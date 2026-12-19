@@ -35,6 +35,7 @@ describe("privacy policy page (public/privacy.html)", () => {
     expect(privacy).toMatch(/Online daily leaderboard/);
     expect(privacy).toMatch(/off until you turn it on/);
     expect(privacy).toMatch(/publicly/);
+    expect(privacy).toMatch(/⚑ button next to a name on the board reports it/);
     expect(privacy).toMatch(/<h2>Contact<\/h2>/);
   });
 

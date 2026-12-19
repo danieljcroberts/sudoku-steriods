@@ -6,6 +6,7 @@
  */
 import { isDay } from "../src/core/daily";
 import { isPlayerId, parseRoomCode, PING, PONG } from "../src/core/live";
+import { parseReport } from "../src/core/online-scores";
 import {
   changeModeration,
   isAdmin,
@@ -13,6 +14,13 @@ import {
   NO_MODERATION,
   parseModeration,
 } from "./moderation";
+import {
+  addReport,
+  parseClear,
+  parseReportEntry,
+  type ReportEntry,
+  reportList,
+} from "./reports";
 import { Heartbeats, Room, type RoomData } from "./room";
 import {
   dayInRange,
@@ -44,7 +52,10 @@ interface Env {
   ROOMS: RoomNamespace;
   /** One ScoreBoard per day of the online daily leaderboard. */
   SCORES: RoomNamespace;
-  /** The one Moderation object: hidden names, filter words, banned ids. */
+  /**
+   * The one Moderation object: hidden names, filter words, banned ids and
+   * players' reports.
+   */
   MODERATION: RoomNamespace;
   /**
    * Secret for the /admin routes (`npx wrangler secret put ADMIN_TOKEN`, at
@@ -84,9 +95,10 @@ function json(data: unknown, status = 200): Response {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
-    const score = /^\/scores\/(\d{4}-\d{2}-\d{2})(\/ticket|\/delete)?$/.exec(
-      url.pathname,
-    );
+    const score =
+      /^\/scores\/(\d{4}-\d{2}-\d{2})(\/ticket|\/delete|\/report)?$/.exec(
+        url.pathname,
+      );
     if (score) {
       if (request.method === "OPTIONS")
         return new Response(null, { status: 204, headers: CORS });
@@ -96,8 +108,11 @@ export default {
         if (!isDay(day)) return json({ error: "Not a day" }, 400);
         return env.SCORES.get(env.SCORES.idFromName(day)).fetch(request);
       }
+      // Any board the app can show can be read and reported from.
       const open =
-        request.method === "GET" && !score[2] ? dayViewable : dayInRange;
+        (request.method === "GET" && !score[2]) || score[2] === "/report"
+          ? dayViewable
+          : dayInRange;
       if (!isDay(day) || !open(day, Date.now()))
         return json({ error: "Not a day open for scores" }, 400);
       return env.SCORES.get(env.SCORES.idFromName(day)).fetch(request);
@@ -122,6 +137,8 @@ export default {
  * - POST /admin/moderation  { hide?, unhide?, words?, unwords?, ban?, unban? }
  *                                    -> same
  * - GET  /admin/scores/<day>        -> every entry of that day, with ids
+ * - GET  /admin/reports              -> reported ids, most reported first
+ * - POST /admin/reports  { clear }   -> same, without the cleared ids
  */
 async function admin(request: Request, url: URL, env: Env): Promise<Response> {
   if (!env.ADMIN_TOKEN) return json({ error: "Not found" }, 404);
@@ -137,6 +154,19 @@ async function admin(request: Request, url: URL, env: Env): Promise<Response> {
       new Request("https://moderation/", { method: request.method, body }),
     );
   }
+  if (url.pathname === "/admin/reports") {
+    if (request.method !== "GET" && request.method !== "POST")
+      return json({ error: "Use GET or POST" }, 405);
+    const body = request.method === "POST" ? await request.text() : null;
+    if (body !== null && body.length > MAX_ADMIN_BODY)
+      return json({ error: "Too big" }, 413);
+    return moderation(env).fetch(
+      new Request("https://moderation/reports", {
+        method: request.method,
+        body,
+      }),
+    );
+  }
   const scores = /^\/admin\/scores\/(\d{4}-\d{2}-\d{2})$/.exec(url.pathname);
   if (scores && isDay(scores[1]!)) {
     if (request.method !== "GET") return json({ error: "Use GET" }, 405);
@@ -150,7 +180,11 @@ async function admin(request: Request, url: URL, env: Env): Promise<Response> {
 
 /**
  * The moderation lists (hidden names, filter words, banned ids; logic in
- * moderation.ts), saved under "data".
+ * moderation.ts), saved under "data", and players' reports (reports.ts), one
+ * per reported id under "r:<id>". Paths:
+ * - "/": GET / POST the lists (from admin());
+ * - "/report": POST { day, reporter, targets } (from a ScoreBoard);
+ * - "/reports": GET / POST { clear } (from admin()).
  */
 export class Moderation {
   private data: ModerationData = NO_MODERATION;
@@ -162,6 +196,9 @@ export class Moderation {
   }
 
   async fetch(request: Request): Promise<Response> {
+    const path = new URL(request.url).pathname;
+    if (path === "/report") return this.report(request);
+    if (path === "/reports") return this.reports(request);
     if (request.method === "GET") return json(this.data);
     let raw: unknown;
     try {
@@ -174,6 +211,41 @@ export class Moderation {
     this.data = out.data;
     await this.state.storage.put("data", this.data);
     return json(this.data);
+  }
+
+  private async report(request: Request): Promise<Response> {
+    const { day, reporter, targets } = (await request.json()) as {
+      day: string;
+      reporter: string;
+      targets: { id: string; name: string }[];
+    };
+    const storage = this.state.storage;
+    for (const t of targets) {
+      const old = parseReportEntry(await storage.get(`r:${t.id}`));
+      const entry = addReport(old, reporter, t.name, day, Date.now());
+      if (entry !== old) await storage.put(`r:${t.id}`, entry);
+    }
+    return json({ reported: true });
+  }
+
+  private async reports(request: Request): Promise<Response> {
+    const storage = this.state.storage;
+    if (request.method === "POST") {
+      let clear: string[] | null = null;
+      try {
+        clear = parseClear(JSON.parse(await request.text()));
+      } catch {
+        // Reported below.
+      }
+      if (!clear) return json({ error: "Send { clear: [player ids] }" }, 400);
+      for (const id of clear) await storage.delete(`r:${id}`);
+    }
+    const entries: [string, ReportEntry][] = [];
+    for (const [k, raw] of await storage.list<unknown>({ prefix: "r:" })) {
+      const e = parseReportEntry(raw);
+      if (e) entries.push([k.slice(2), e]);
+    }
+    return json(reportList(entries, this.data));
   }
 }
 
@@ -324,12 +396,13 @@ export class ScoreBoard {
 
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
-    // "/scores/<day>[/ticket]" from players, "/admin/<day>" from admin().
+    // "/scores/<day>[/ticket|/delete|/report]" from players, "/admin/<day>" from admin().
     const [, kind, day, ticket] = url.pathname.split("/");
     const scores = await this.state.blockConcurrencyWhile(() =>
       this.load(day!),
     );
     if (kind === "admin") return json(scores.entries(await this.moderation()));
+    if (ticket === "report") return this.report(request, scores);
     if (ticket === "delete") {
       if (request.method !== "POST") return json({ error: "Use POST" }, 405);
       const text = await request.text();
@@ -375,5 +448,30 @@ export class ScoreBoard {
       await this.state.storage.put(`e:${id}`, scores.data.entries[id]);
     }
     return json(out.result);
+  }
+
+  /** A player flags a name: count it in the Moderation object. */
+  private async report(request: Request, scores: ScoreDay): Promise<Response> {
+    if (request.method !== "POST") return json({ error: "Use POST" }, 405);
+    const text = await request.text();
+    if (text.length > MAX_BODY) return json({ error: "Too big" }, 413);
+    let report = null;
+    try {
+      report = parseReport(JSON.parse(text));
+    } catch {
+      // Reported below.
+    }
+    if (!report) return json({ error: "Bad report" }, 400);
+    const targets = scores.reported(report, await this.moderation());
+    if (targets.length === 0) return json({ error: "Not on the board" }, 404);
+    const res = await moderation(this.env).fetch(
+      new Request("https://moderation/report", {
+        method: "POST",
+        body: JSON.stringify({ day: scores.day, reporter: report.id, targets }),
+      }),
+    );
+    return res.ok
+      ? json({ reported: true })
+      : json({ error: "Try later" }, 503);
   }
 }

@@ -9,11 +9,13 @@ import {
   ONLINE_TOP,
   onlineName,
   parseOnlineBoard,
+  parseReport,
   parseSubmission,
   parseSubmitResult,
   parseTicket,
   pruneTickets,
   recordRank,
+  reportable,
   scoresBase,
   scoresUrl,
   serializeOnline,
@@ -165,5 +167,22 @@ describe("online scores", () => {
     expect(kept).toHaveLength(KEEP_RANKS);
     expect(kept).not.toContain("2025-01-01");
     expect(kept).toContain(addDays("2025-01-01", KEEP_RANKS));
+  });
+
+  it("parses reports of a named row", () => {
+    const report = { id: "aaaa1111", name: "Dan", seconds: 300 };
+    expect(parseReport(report)).toEqual(report);
+    expect(parseReport({ ...report, extra: 1 })).toEqual(report);
+    expect(parseReport({ ...report, id: "x" })).toBeNull();
+    expect(parseReport({ ...report, seconds: -1 })).toBeNull();
+    expect(parseReport({ ...report, seconds: 1.5 })).toBeNull();
+    expect(parseReport({ ...report, name: 5 })).toBeNull();
+    // Names come back as the board shows them: cleaned, never Anonymous.
+    expect(parseReport({ ...report, name: " Dan " })).toBeNull();
+    expect(parseReport({ ...report, name: "Anonymous" })).toBeNull();
+    expect(parseReport({ ...report, name: "" })).toBeNull();
+    expect(parseReport(null)).toBeNull();
+    expect(reportable("Dan")).toBe(true);
+    expect(reportable("Anonymous")).toBe(false);
   });
 });
