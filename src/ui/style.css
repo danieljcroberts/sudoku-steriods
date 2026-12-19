@@ -1123,3 +1123,63 @@ body {
 .actions .hint-apply[hidden] {
   display: none;
 }
+
+.cal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 8px;
+}
+
+.cal-title {
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.cal-nav {
+  min-width: 36px;
+  min-height: 32px;
+}
+
+.cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+  margin-top: 4px;
+}
+
+.cal-dow {
+  text-align: center;
+  font-size: 0.7rem;
+  color: var(--muted);
+}
+
+.cal-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-height: 36px;
+  padding: 2px 0;
+  border-radius: 6px;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.cal-day.solved {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.cal-day.missed {
+  border: 1px dashed var(--muted);
+}
+
+.cal-day.today {
+  font-weight: 700;
+  outline: 1px solid var(--muted);
+}
+
+.cal-time {
+  font-size: 0.6rem;
+  font-variant-numeric: tabular-nums;
+}

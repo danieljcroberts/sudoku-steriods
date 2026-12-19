@@ -127,6 +127,8 @@ import {
 } from "../core/share";
 import {
   addDays,
+  addMonths,
+  calendarMonth,
   type DailyResults,
   dailyDifficulty,
   dailyGame,
@@ -661,10 +663,13 @@ export function mountApp(
   );
   // Daily puzzle totals: not tied to a tab, shown once any daily is solved.
   const dailyBox = el("div", "daily-stats");
+  const calBox = el("section", "daily-calendar");
+  let calMonth = "";
   const dailyStats = el("dl", "leaderboard-stats");
   dailyBox.append(
     el("h3", "daily-stats-title", "📅 Daily puzzles"),
     dailyStats,
+    calBox,
   );
   const closeBoard = el("button", "leaderboard-close", "Close");
   closeBoard.type = "button";
@@ -1197,12 +1202,66 @@ export function mountApp(
       boardStat("Streak", String(dailyStreak(dailyResults, today()))),
       boardStat("Best streak", String(longestStreak(dailyResults))),
     );
+    renderCalendar();
     const best = bestRank(online.ranks);
     if (best) {
       const stat = boardStat("Best online", `#${best.rank} of ${best.total}`);
       stat.title = `🌐 ${shortDay(best.day)}`;
       dailyStats.append(stat);
     }
+  }
+
+  /** Month grid of daily results: solved days show their time, missed ones are marked. */
+  function renderCalendar(): void {
+    const t = today();
+    if (!calMonth) calMonth = t.slice(0, 7);
+    const days = Object.keys(dailyResults).sort();
+    const firstMonth = (days[0] ?? t).slice(0, 7);
+    const nav = (label: string, aria: string, offset: number, off: boolean) => {
+      const b = el("button", "cal-nav", label);
+      b.type = "button";
+      b.setAttribute("aria-label", aria);
+      b.disabled = off;
+      b.addEventListener("click", () => {
+        calMonth = addMonths(calMonth, offset);
+        renderCalendar();
+      });
+      return b;
+    };
+    const [y, m] = calMonth.split("-").map(Number) as [number, number];
+    const head = el("section", "cal-head");
+    head.append(
+      nav("‹", "Previous month", -1, calMonth <= firstMonth),
+      el("span", "cal-title", `${MONTHS[m - 1] ?? ""} ${y}`),
+      nav("›", "Next month", 1, calMonth >= t.slice(0, 7)),
+    );
+    const grid = el("section", "cal-grid");
+    for (const w of ["M", "T", "W", "T", "F", "S", "S"]) {
+      grid.append(el("span", "cal-dow", w));
+    }
+    for (const week of calendarMonth(calMonth, dailyResults)) {
+      for (const c of week) {
+        if (!c) {
+          grid.append(el("span", "cal-day empty"));
+          continue;
+        }
+        const solved = c.seconds !== undefined;
+        const missed = !solved && c.day < t && c.day > (days[0] ?? t);
+        const cell = el(
+          "span",
+          `cal-day${solved ? " solved" : ""}${missed ? " missed" : ""}${c.day === t ? " today" : ""}`,
+        );
+        cell.append(el("span", "cal-num", String(c.date)));
+        if (solved) cell.append(el("span", "cal-time", formatTime(c.seconds!)));
+        cell.title = solved
+          ? `${shortDay(c.day)}: ${formatTime(c.seconds!)}`
+          : missed
+            ? `${shortDay(c.day)}: missed`
+            : shortDay(c.day);
+        grid.append(cell);
+      }
+    }
+    calBox.replaceChildren(head, grid);
   }
 
   function boardStat(label: string, value: string): HTMLElement {

@@ -153,3 +153,45 @@ export function deserializeDaily(text: string | null): DailyResults {
     return {};
   }
 }
+
+/** One day in a month grid: solved days carry their time. */
+export interface CalendarDay {
+  day: string;
+  date: number;
+  seconds?: number;
+}
+
+/**
+ * The weeks (Monday first) of a month "YYYY-MM": seven slots each, null
+ * before the 1st and after the last day.
+ */
+export function calendarMonth(
+  month: string,
+  results: DailyResults,
+): (CalendarDay | null)[][] {
+  const first = `${month}-01`;
+  check(first);
+  const lead = (weekday(first) + 6) % 7;
+  const weeks: (CalendarDay | null)[][] = [];
+  let week: (CalendarDay | null)[] = Array(lead).fill(null);
+  for (let d = first; d.startsWith(month); d = addDays(d, 1)) {
+    week.push({ day: d, date: Number(d.slice(8)), seconds: results[d] });
+    if (week.length === 7) {
+      weeks.push(week);
+      week = [];
+    }
+  }
+  if (week.length > 0) {
+    while (week.length < 7) week.push(null);
+    weeks.push(week);
+  }
+  return weeks;
+}
+
+/** The month "YYYY-MM" before (-1) or after (1) `month`. */
+export function addMonths(month: string, offset: number): string {
+  check(`${month}-01`);
+  const [y, m] = month.split("-").map(Number) as [number, number];
+  const date = new Date(Date.UTC(y, m - 1 + offset, 1));
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
+}

@@ -3,6 +3,8 @@ import { isComplete } from "./game";
 import { generatePuzzle } from "./generator";
 import {
   addDays,
+  addMonths,
+  calendarMonth,
   dailyDifficulty,
   dailyGame,
   dailyGameFrom,
@@ -113,5 +115,25 @@ describe("daily puzzle", () => {
     expect(deserializeDaily("[1]")).toEqual({});
     expect(deserializeDaily("{oops")).toEqual({});
     expect(deserializeDaily(null)).toEqual({});
+  });
+});
+
+describe("daily calendar", () => {
+  it("lays out a month Monday first with results", () => {
+    const weeks = calendarMonth("2026-12", { "2026-12-19": 90 });
+    expect(weeks.every((w) => w.length === 7)).toBe(true);
+    // 1 Dec 2026 is a Tuesday
+    expect(weeks[0]![0]).toBeNull();
+    expect(weeks[0]![1]!.day).toBe("2026-12-01");
+    expect(weeks.flat().filter(Boolean)).toHaveLength(31);
+    expect(weeks.flat().find((c) => c?.day === "2026-12-19")!.seconds).toBe(90);
+    expect(
+      weeks.flat().find((c) => c?.day === "2026-12-18")!.seconds,
+    ).toBeUndefined();
+  });
+
+  it("steps months across years", () => {
+    expect(addMonths("2026-12", 1)).toBe("2027-01");
+    expect(addMonths("2026-01", -1)).toBe("2025-12");
   });
 });
