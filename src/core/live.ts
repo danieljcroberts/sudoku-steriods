@@ -49,7 +49,13 @@ export interface SetupMessage {
   mode: LiveMode;
   /** The givens, 81 digits with 0 for blanks. */
   puzzle: string;
+  /**
+   * The level, as old apps know it: a level added later is sent as the
+   * nearest older one (see WIRE_DIFFICULTY) and the real one goes in `level`.
+   */
   difficulty: Difficulty;
+  /** The real level when `difficulty` stands in for it. */
+  level?: Difficulty;
   seed: number;
   /** Co-op only: the host's board and notes when the room was made. */
   values?: string;
@@ -217,6 +223,10 @@ export function parseClientMessage(data: unknown): ClientMessage | null {
         difficulty: m.difficulty as Difficulty,
         seed: m.seed,
       };
+      if (m.level !== undefined) {
+        if (!DIFFICULTIES.includes(m.level as Difficulty)) return null;
+        out.level = m.level as Difficulty;
+      }
       if (m.values !== undefined) {
         if (!isDigits(m.values, CELLS)) return null;
         out.values = m.values;
@@ -310,16 +320,26 @@ export function parseServerMessage(text: string): ServerMessage | null {
   return parseRelayed(m);
 }
 
+/**
+ * Levels newer than the live protocol, sent as an older level so that old
+ * relays and apps (which drop setups with a level they don't know) still
+ * play; new apps read the real one from `level`.
+ */
+export const WIRE_DIFFICULTY: Partial<Record<Difficulty, Difficulty>> = {
+  fiendish: "extreme",
+};
+
 /** The setup message that opens a room on this game. */
 export function setupMessage(mode: LiveMode, state: GameState): SetupMessage {
   const out: SetupMessage = {
     type: "setup",
     mode,
     puzzle: digits(state.givens),
-    difficulty: state.difficulty,
+    difficulty: WIRE_DIFFICULTY[state.difficulty] ?? state.difficulty,
     seed: state.seed,
     v: PROTOCOL_VERSION,
   };
+  if (WIRE_DIFFICULTY[state.difficulty]) out.level = state.difficulty;
   if (mode === "coop") {
     out.values = digits(state.values);
     if (state.notes.some((n) => n !== 0)) out.notes = encodeNotes(state.notes);
@@ -341,7 +361,7 @@ export function gameFromSetup(base: GameState, setup: SetupMessage): GameState {
     ...base,
     values: [...base.givens],
     notes: new Array<number>(CELLS).fill(0),
-    difficulty: setup.difficulty,
+    difficulty: setup.level ?? setup.difficulty,
     seed: setup.seed,
     elapsed: 0,
   };

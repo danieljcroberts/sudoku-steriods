@@ -190,6 +190,23 @@ describe("live", () => {
     expect(started.challenge).toBeUndefined();
   });
 
+  it("sends a fiendish level as extreme for old apps, with the real level", () => {
+    const game = { ...knownGame(), difficulty: "fiendish" as const };
+    const setup = setupMessage("race", game);
+    expect(setup.difficulty).toBe("extreme");
+    expect(setup.level).toBe("fiendish");
+    // Through a relay that knows the field...
+    const relayed = parseClientMessage(JSON.parse(JSON.stringify(setup)));
+    expect(relayed).toEqual(setup);
+    expect(gameFromSetup(knownGame(), setup).difficulty).toBe("fiendish");
+    // ...and one that drops it: still plays, as extreme.
+    const old = { ...setup };
+    delete old.level;
+    expect(gameFromSetup(knownGame(), old).difficulty).toBe("extreme");
+    expect(parseClientMessage({ ...setup, level: "galaxy" })).toBeNull();
+    expect(setupMessage("race", knownGame()).level).toBeUndefined();
+  });
+
   it("sets up co-op with the host's board and notes", () => {
     let game = setCell(knownGame(), 2, 4);
     game = toggleNote(game, 3, 6);

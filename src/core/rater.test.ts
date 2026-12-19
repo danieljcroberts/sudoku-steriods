@@ -16,6 +16,7 @@ import {
   nextPlacement,
   rateDifficulty,
   ratePuzzle,
+  rateWithChains,
   type Technique,
   TECHNIQUE_DIFFICULTY,
 } from "./rater";
@@ -90,9 +91,24 @@ describe("ratePuzzle", () => {
     expect(ratePuzzle(grid).difficulty).toBe("easy");
   });
 
-  it("rates unique puzzles beyond its techniques extreme", () => {
-    expect(rateDifficulty(parseGrid(HARD_PUZZLE))).toBe("extreme");
+  it("rates unique puzzles beyond every technique fiendish", () => {
+    // Even forcing chains get stuck on HARD_PUZZLE.
+    const rating = rateWithChains(parseGrid(HARD_PUZZLE));
+    expect(rating.solved).toBe(false);
+    expect(rating.difficulty).toBeNull();
+    expect(rateDifficulty(parseGrid(HARD_PUZZLE))).toBe("fiendish");
     expect(rateDifficulty(parseGrid(EASY_PUZZLE))).toBe("easy");
+  });
+
+  it("rates with chains the same as the core up to expert", () => {
+    for (const line of Object.values(EXPERT_NEEDS)) {
+      const grid = parseGrid(line.split(" ")[0]!);
+      const core = ratePuzzle(grid);
+      const chains = rateWithChains(grid);
+      expect(chains.difficulty).toBe("expert");
+      expect(chains.hardest).toBe(core.hardest);
+      expect(chains.uses).toEqual(core.uses);
+    }
   });
 
   for (const [technique, line] of NEEDS) {
@@ -173,9 +189,16 @@ describe("nextPlacement", () => {
     it(`walks an extreme puzzle to the solution with a ${technique}`, () => {
       const [puzzle, solution] = line.split(" ") as [string, string];
       let grid = parseGrid(puzzle);
-      // The rater (and so the generator) doesn't use the hint-only chains.
+      // The core rater stops short; the chains rate it: an XY-chain makes it
+      // extreme, a forcing chain fiendish.
       expect(ratePuzzle(grid).solved).toBe(false);
-      expect(rateDifficulty(grid)).toBe("extreme");
+      const rating = rateWithChains(grid);
+      expect(rating.solved).toBe(true);
+      expect(serializeGrid(rating.grid)).toBe(solution);
+      expect(rating.hardest).toBe(technique);
+      expect(rateDifficulty(grid)).toBe(
+        technique === "xyChain" ? "extreme" : "fiendish",
+      );
       const seen = new Set<Technique>();
       for (;;) {
         const next = nextPlacement(grid);

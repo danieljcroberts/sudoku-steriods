@@ -4,7 +4,7 @@ import { BEGINNER_CLUES, rateDifficulty, ratePuzzle } from "./rater";
 import { countSolutions, solve } from "./solver";
 
 export type Difficulty =
-  "beginner" | "easy" | "medium" | "hard" | "expert" | "extreme";
+  "beginner" | "easy" | "medium" | "hard" | "expert" | "extreme" | "fiendish";
 
 /** All levels, easiest first (the order of the picker). */
 export const DIFFICULTIES: readonly Difficulty[] = [
@@ -14,6 +14,7 @@ export const DIFFICULTIES: readonly Difficulty[] = [
   "hard",
   "expert",
   "extreme",
+  "fiendish",
 ];
 
 /**
@@ -30,12 +31,14 @@ export const MIN_CLUES: Record<Difficulty, number> = {
   hard: 17,
   expert: 17,
   extreme: 17,
+  fiendish: 17,
 };
 
 /**
  * Attempts before giving up on an exact match. Each attempt takes a few ms
- * and about 1 in 11 lands on "hard" (1 in 6 on "expert", 1 in 3 on
- * "extreme"), so running out is practically impossible.
+ * and about 1 in 11 lands on "hard" (1 in 6 on "expert", roughly 1 in 5 to
+ * 1 in 10 on "extreme" and "fiendish"), so running out is practically
+ * impossible.
  */
 const MAX_ATTEMPTS = 200;
 
@@ -45,6 +48,9 @@ export interface Puzzle {
   difficulty: Difficulty;
   seed: number;
 }
+
+/** Levels past the core techniques (rated by the chains). */
+const BEYOND_CORE: readonly Difficulty[] = ["extreme", "fiendish"];
 
 /** Build a random complete, valid grid. */
 export function generateSolvedGrid(rng: Rng): Grid {
@@ -57,8 +63,8 @@ export function generateSolvedGrid(rng: Rng): Grid {
  * Remove clues from a solved grid in random order, keeping each removal only
  * if the puzzle can still be solved by logic no harder than `difficulty`.
  * Logic never guesses, so a puzzle it can solve has exactly one solution.
- * Extreme has no technique limit, so it only checks that the solution stays
- * unique (with the backtracking solver).
+ * Extreme and fiendish go beyond the core techniques, so they only check that
+ * the solution stays unique (with the backtracking solver).
  */
 function dig(solution: Grid, difficulty: Difficulty, rng: Rng): Grid {
   const puzzle = [...solution];
@@ -70,10 +76,9 @@ function dig(solution: Grid, difficulty: Difficulty, rng: Rng): Grid {
     if (clues <= MIN_CLUES[difficulty]) break;
     const saved = puzzle[i]!;
     puzzle[i] = 0;
-    const ok =
-      difficulty === "extreme"
-        ? countSolutions(puzzle, 2) === 1
-        : ratePuzzle(puzzle, difficulty).solved;
+    const ok = BEYOND_CORE.includes(difficulty)
+      ? countSolutions(puzzle, 2) === 1
+      : ratePuzzle(puzzle, difficulty).solved;
     if (ok) clues--;
     else puzzle[i] = saved;
   }
@@ -85,7 +90,7 @@ function dig(solution: Grid, difficulty: Difficulty, rng: Rng): Grid {
  * technique matches `difficulty`: singles only for beginner (45 clues) and
  * easy (36), up to pairs/triples and locked candidates for medium,
  * X-wing/Y-wing/swordfish for hard, XYZ-wing/simple colouring/X-chains for
- * expert, and more than the rater knows for extreme.
+ * expert, XY-chains for extreme and forcing chains (or more) for fiendish.
  * The same seed and difficulty always give the same puzzle.
  */
 export function generatePuzzle(difficulty: Difficulty, seed: number): Puzzle {

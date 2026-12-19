@@ -2,7 +2,7 @@
 
 A basic Sudoku game, built as a TypeScript web app that will later be wrapped as an Android app.
 
-Features: puzzles with exactly one solution at six difficulty levels (beginner to extreme, rated by the techniques they need), tap, number-pad or keyboard input,
+Features: puzzles with exactly one solution at seven difficulty levels (beginner to fiendish, rated by the techniques they need), tap, number-pad or keyboard input,
 pencil notes, undo/redo, a play timer, highlighting of the selected row/column/box, matching digits and conflicts,
 a "check" for mistakes, sharing a puzzle by link (or playing a pasted 81-character puzzle, or a
 `?seed=123&d=hard` link), and auto-save of the current game (including notes and time).

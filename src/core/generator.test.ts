@@ -7,7 +7,12 @@ import {
   MIN_CLUES,
 } from "./generator";
 import { createRng, shuffle } from "./random";
-import { BEGINNER_CLUES, rateDifficulty, ratePuzzle } from "./rater";
+import {
+  BEGINNER_CLUES,
+  rateDifficulty,
+  ratePuzzle,
+  rateWithChains,
+} from "./rater";
 import { countSolutions } from "./solver";
 import { findConflicts, isSolved } from "./validate";
 
@@ -42,13 +47,18 @@ describe("generator", () => {
         if (difficulty === "easy" || difficulty === "beginner")
           expect(countClues(puzzle)).toBe(MIN_CLUES[difficulty]);
         // The hardest technique needed matches the difficulty, and logic alone
-        // reaches the stored solution (except for extreme, which needs more
-        // than the rater's techniques).
+        // reaches the stored solution: the core techniques up to expert, the
+        // chains for extreme (XY-chain) and fiendish (forcing chain).
         expect(rateDifficulty(puzzle)).toBe(difficulty);
-        const rating = ratePuzzle(puzzle);
-        expect(rating.solved).toBe(difficulty !== "extreme");
-        if (rating.solved)
-          expect(serializeGrid(rating.grid)).toBe(serializeGrid(solution));
+        const beyond = difficulty === "extreme" || difficulty === "fiendish";
+        expect(ratePuzzle(puzzle).solved).toBe(!beyond);
+        const rating = rateWithChains(puzzle);
+        expect(rating.solved).toBe(true);
+        expect(serializeGrid(rating.grid)).toBe(serializeGrid(solution));
+        if (beyond)
+          expect(rating.hardest).toBe(
+            difficulty === "extreme" ? "xyChain" : "forcingChain",
+          );
       });
     }
   }
@@ -61,6 +71,7 @@ describe("generator", () => {
       "hard",
       "expert",
       "extreme",
+      "fiendish",
     ]);
     expect(MIN_CLUES.beginner).toBe(BEGINNER_CLUES);
     expect(MIN_CLUES.beginner).toBeGreaterThan(MIN_CLUES.easy);

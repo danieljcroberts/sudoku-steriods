@@ -73,6 +73,11 @@ describe("game", () => {
     expect(deserializeGame(serializeGame(g))).toEqual(g);
   });
 
+  it("keeps a fiendish game", () => {
+    const g = { ...knownGame(), difficulty: "fiendish" as const };
+    expect(deserializeGame(serializeGame(g))).toEqual(g);
+  });
+
   it("keeps a valid daily day and drops a bad one", () => {
     const g = { ...knownGame(), daily: "2026-12-19" };
     expect(deserializeGame(serializeGame(g))!.daily).toBe("2026-12-19");
