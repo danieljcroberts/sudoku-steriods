@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import capacitorConfig from "../capacitor.config.json?raw";
-import workflow from "../ci/android.yml?raw";
+import workflow from "../.github/workflows/android.yml?raw";
 import viteConfig from "../vite.config.ts?raw";
 
 describe("Android (Capacitor) setup", () => {
@@ -17,7 +17,7 @@ describe("Android (Capacitor) setup", () => {
     expect(viteConfig).toMatch(/base:\s*"\.\/"/);
   });
 
-  it("CI template builds and uploads a debug APK", () => {
+  it("CI workflow builds and uploads a debug APK", () => {
     expect(workflow).toContain("npm run build");
     expect(workflow).toContain("npx cap add android");
     expect(workflow).toContain("assembleDebug");

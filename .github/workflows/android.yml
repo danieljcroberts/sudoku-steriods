@@ -1,6 +1,4 @@
-# Android debug APK build (Capacitor). TEMPLATE: copy this file to
-# .github/workflows/android.yml to enable it. It lives here because the
-# factory's token cannot push workflow files.
+# Android debug APK build (Capacitor).
 #
 # On every push to main it builds the web app, wraps dist/ with Capacitor and
 # uploads app-debug.apk as a workflow artifact. Capacitor is installed only in
