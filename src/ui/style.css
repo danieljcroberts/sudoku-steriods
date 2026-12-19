@@ -162,7 +162,13 @@ body {
   color: var(--fg);
 }
 
-.toolbar .share-toggle[aria-expanded="true"] {
+.toolbar .leaderboard-toggle {
+  flex: 0 0 auto;
+  padding: 10px 12px;
+}
+
+.toolbar .share-toggle[aria-expanded="true"],
+.toolbar .leaderboard-toggle[aria-expanded="true"] {
   background: var(--peer);
 }
 
@@ -434,6 +440,112 @@ body {
   background: var(--entry);
   border-color: var(--entry);
   color: var(--on-accent);
+}
+
+.leaderboard {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.leaderboard[hidden],
+.leaderboard [hidden] {
+  display: none;
+}
+
+.leaderboard-title {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.leaderboard-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.leaderboard-tab {
+  flex: 1;
+  font-size: 0.85rem;
+  padding: 8px 4px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--fg);
+}
+
+.leaderboard-tab[aria-selected="true"] {
+  background: var(--entry);
+  border-color: var(--entry);
+  color: var(--on-accent);
+}
+
+.leaderboard-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+}
+
+.leaderboard-entry {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--peer);
+  font-variant-numeric: tabular-nums;
+}
+
+.leaderboard-entry:last-child {
+  border-bottom: 0;
+}
+
+.leaderboard-entry.latest {
+  background: var(--same);
+  border-radius: 6px;
+}
+
+.leaderboard-rank {
+  min-width: 2.2em;
+  color: var(--muted);
+}
+
+.leaderboard-time {
+  min-width: 4em;
+  font-weight: 700;
+}
+
+.leaderboard-date {
+  flex: 1;
+  color: var(--subtle);
+  font-size: 0.9rem;
+}
+
+.leaderboard-custom {
+  font-size: 0.75rem;
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+}
+
+.leaderboard-empty {
+  margin: 0;
+  color: var(--muted);
+}
+
+.leaderboard-close {
+  font-size: 1rem;
+  padding: 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--fg);
 }
 
 .footer {
