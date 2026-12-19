@@ -619,6 +619,42 @@ describe("app", () => {
     }
   });
 
+  it("pauses by itself when the app is backgrounded", () => {
+    let hidden = false;
+    Object.defineProperty(document, "hidden", {
+      configurable: true,
+      get: () => hidden,
+    });
+    const setHidden = (h: boolean) => {
+      hidden = h;
+      document.dispatchEvent(new Event("visibilitychange"));
+    };
+    try {
+      const cover = root.querySelector<HTMLElement>(".pause-cover")!;
+      setHidden(true);
+      expect(app.isPaused()).toBe(true);
+      // Coming back keeps the board covered until Resume.
+      setHidden(false);
+      expect(app.isPaused()).toBe(true);
+      expect(cover.hidden).toBe(false);
+      button(".resume").click();
+      expect(app.isPaused()).toBe(false);
+
+      // A solved board has nothing to hide.
+      const solution = parseGrid(EASY_SOLUTION);
+      for (let i = 0; i < 81; i++) {
+        if (app.getState().givens[i] !== 0) continue;
+        app.select(i);
+        app.input(solution[i]!);
+      }
+      setHidden(true);
+      expect(app.isPaused()).toBe(false);
+      setHidden(false);
+    } finally {
+      delete (document as { hidden?: boolean }).hidden;
+    }
+  });
+
   it("offers no pause once solved", () => {
     const solution = parseGrid(EASY_SOLUTION);
     expect(button(".pause").hidden).toBe(false);
