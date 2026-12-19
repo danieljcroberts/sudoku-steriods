@@ -26,4 +26,8 @@ U or Ctrl/Cmd+Z to undo, R, Ctrl/Cmd+Y or Ctrl/Cmd+Shift+Z to redo.
 `./test.sh` on every push to `main` and publishes `dist/` to GitHub Pages:
 https://danieljcroberts.github.io/sudoku-steriods/
 
+Android: [.github/workflows/android.yml](.github/workflows/android.yml) wraps the build with
+Capacitor and builds a debug APK on every push to `main`. Download it from Actions → Android debug
+APK → Artifacts.
+
 See [CLAUDE.md](CLAUDE.md) for the code layout and conventions.
