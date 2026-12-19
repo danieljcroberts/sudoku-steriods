@@ -1542,6 +1542,20 @@ describe("app", () => {
         remount(BASE);
       }
 
+      it("leaves the time out of the link after a hinted solve", () => {
+        storage.setItem(
+          STORAGE_KEY,
+          serializeGame({ ...knownGame(), hints: 2 }),
+        );
+        remount(BASE);
+        withTime(9);
+        solveRest();
+        expect(app.getState().hints).toBe(2);
+        expect(app.challengeLink()).not.toMatch(/vs=/);
+        button(".challenge-button").click();
+        expect(root.querySelector(".share-hint")!.textContent).toMatch(/hints/);
+      });
+
       it("challenges a friend with your solve time and name", () => {
         storage.setItem(STORAGE_KEY, serializeGame(knownGame()));
         remount(BASE);

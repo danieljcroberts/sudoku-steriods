@@ -2018,7 +2018,7 @@ export function mountApp(
   }
 
   function challengeLink(): string {
-    const solved = isComplete(state);
+    const solved = isComplete(state) && hintsUsed(state) === 0;
     const query = challengeQuery(state, {
       ...(solved ? { time: state.elapsed } : { filled: filledCount(state) }),
       ...(playerName ? { name: playerName } : {}),
@@ -2057,6 +2057,8 @@ export function mountApp(
       return "Live co-op: you both play on one shared board and see each other's moves as they happen.";
     if (shareMode === "progress")
       return "Pass the board: your friend carries on from your board, notes and time, and can send it back the same way.";
+    if (shareMode === "challenge" && isComplete(state) && hintsUsed(state) > 0)
+      return "You used hints, so your time isn't in the link: it's a plain race.";
     if (shareMode === "challenge")
       return isComplete(state)
         ? `Challenge a friend to beat your ${formatTime(state.elapsed)} on this puzzle.`
@@ -2265,7 +2267,11 @@ export function mountApp(
     if (live === "race") return "Race me live at Sudoku!";
     if (live === "coop") return "Play Sudoku with me on one board!";
     if (shareMode === "progress") return "Your turn on this Sudoku!";
-    if (shareMode === "challenge" && isComplete(state))
+    if (
+      shareMode === "challenge" &&
+      isComplete(state) &&
+      hintsUsed(state) === 0
+    )
       return `Can you beat my ${formatTime(state.elapsed)} on this Sudoku?`;
     if (shareMode === "challenge") return "Race me on this Sudoku!";
     return "Try this Sudoku!";
