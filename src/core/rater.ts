@@ -109,10 +109,34 @@ for (const box of BOXES) {
   }
 }
 
+/**
+ * What one step of a technique found, for hints (see core/hint.ts). Units are
+ * indexes into UNITS: 0-8 rows, 9-17 columns, 18-26 boxes.
+ */
+export interface StepInfo {
+  technique: Technique;
+  /** The cells that make the pattern (for singles: the cell filled). */
+  cells: number[];
+  /** The digits the pattern is about. */
+  digits: number[];
+  /** Where the pattern lives (e.g. the row of a hidden single or naked pair). */
+  units: number[];
+  /**
+   * For locked candidates and fish: the units the digit is confined to, so it
+   * can't go anywhere else in them.
+   */
+  covers: number[];
+  /** Singles only: the digit placed. */
+  place?: { cell: number; digit: number };
+}
+
 /** Working state: placed values plus candidate bitmasks (0 for filled cells). */
 class Board {
   values: Grid;
   cands: number[];
+  /** Set to record what each step found in `found` (off when just rating). */
+  record = false;
+  found: StepInfo | null = null;
 
   constructor(grid: Grid) {
     this.values = [...grid];
@@ -144,6 +168,18 @@ class Board {
     return cells.filter((c) => (this.cands[c]! & bit) !== 0);
   }
 
+  /** Remember what a step found (only when recording, first find wins). */
+  note(info: () => StepInfo): void {
+    if (this.record && !this.found) this.found = info();
+  }
+
+  /** What the last step found (when recording), clearing it. */
+  take(): StepInfo | null {
+    const found = this.found;
+    this.found = null;
+    return found;
+  }
+
   isStuck(): boolean {
     for (let i = 0; i < CELLS; i++) {
       if (this.values[i] === 0 && this.cands[i] === 0) return true;
@@ -163,7 +199,9 @@ const nakedSingle: Step = (b) => {
   for (let i = 0; i < CELLS; i++) {
     const m = b.cands[i]!;
     if (b.values[i] === 0 && m !== 0 && (m & (m - 1)) === 0) {
-      b.place(i, lowestDigit(m));
+      const d = lowestDigit(m);
+      b.note(() => single("nakedSingle", i, d, []));
+      b.place(i, d);
       progress = true;
     }
   }
@@ -171,10 +209,11 @@ const nakedSingle: Step = (b) => {
 };
 
 const hiddenSingle: Step = (b) => {
-  for (const unit of UNITS) {
+  for (let u = 0; u < UNITS.length; u++) {
     for (let d = 1; d <= 9; d++) {
-      const cells = b.cellsWith(unit, d);
+      const cells = b.cellsWith(UNITS[u]!, d);
       if (cells.length === 1) {
+        b.note(() => single("hiddenSingle", cells[0]!, d, [u]));
         b.place(cells[0]!, d);
         return true;
       }
@@ -194,10 +233,14 @@ const lockedCandidates: Step = (b) => {
       if (inBox.length > 0 && inBox.every((c) => line.includes(c))) {
         for (const c of line)
           if (!box.includes(c)) progress = b.eliminate(c, bit) || progress;
+        if (progress)
+          b.note(() => pattern("lockedCandidates", inBox, [d], [box], [line]));
       }
       if (inLine.length > 0 && inLine.every((c) => box.includes(c))) {
         for (const c of box)
           if (!line.includes(c)) progress = b.eliminate(c, bit) || progress;
+        if (progress)
+          b.note(() => pattern("lockedCandidates", inLine, [d], [line], [box]));
       }
       if (progress) return true;
     }
@@ -206,7 +249,7 @@ const lockedCandidates: Step = (b) => {
 };
 
 /** n cells in a unit whose candidates together are just n digits. */
-function nakedSubset(n: number): Step {
+function nakedSubset(technique: Technique, n: number): Step {
   return (b) => {
     for (const unit of UNITS) {
       const open = unit.filter((c) => {
@@ -221,7 +264,10 @@ function nakedSubset(n: number): Step {
         for (const c of unit) {
           if (!group.includes(c)) progress = b.eliminate(c, mask) || progress;
         }
-        if (progress) return true;
+        if (progress) {
+          b.note(() => pattern(technique, group, digitsOf(mask), [unit], []));
+          return true;
+        }
       }
     }
     return false;
@@ -229,7 +275,7 @@ function nakedSubset(n: number): Step {
 }
 
 /** n digits in a unit that fit only in the same n cells. */
-function hiddenSubset(n: number): Step {
+function hiddenSubset(technique: Technique, n: number): Step {
   return (b) => {
     for (const unit of UNITS) {
       const spots = new Map<number, number[]>();
@@ -245,7 +291,10 @@ function hiddenSubset(n: number): Step {
         let progress = false;
         for (const c of cells)
           progress = b.eliminate(c, ALL & ~keep) || progress;
-        if (progress) return true;
+        if (progress) {
+          b.note(() => pattern(technique, [...cells], ds, [unit], []));
+          return true;
+        }
       }
     }
     return false;
@@ -253,7 +302,7 @@ function hiddenSubset(n: number): Step {
 }
 
 /** X-wing (n = 2) and swordfish (n = 3), on rows and on columns. */
-function fish(n: number): Step {
+function fish(technique: Technique, n: number): Step {
   const search = (
     b: Board,
     bases: readonly (readonly number[])[],
@@ -283,7 +332,20 @@ function fish(n: number): Step {
             if (!baseSet.has(k)) progress = b.eliminate(c, bit) || progress;
           });
         }
-        if (progress) return true;
+        if (progress) {
+          b.note(() => {
+            const used = [...baseSet].sort((x, y) => x - y);
+            const cols = [...Array(9).keys()].filter((j) => spots & (1 << j));
+            return pattern(
+              technique,
+              used.flatMap((k) => b.cellsWith(bases[k]!, d)),
+              [d],
+              used.map((k) => unitIndex(bases[k]!)),
+              cols.map((j) => unitIndex(covers[j]!)),
+            );
+          });
+          return true;
+        }
       }
     }
     return false;
@@ -315,24 +377,71 @@ const yWing: Step = (b) => {
           progress = b.eliminate(x, c) || progress;
         }
       }
-      if (progress) return true;
+      if (progress) {
+        b.note(() => pattern("yWing", [pivot, p, q], digitsOf(c), [], []));
+        return true;
+      }
     }
   }
   return false;
 };
+
+function digitsOf(mask: number): number[] {
+  const out: number[] = [];
+  for (let d = 1; d <= 9; d++) if (mask & (1 << d)) out.push(d);
+  return out;
+}
+
+function unitIndex(unit: readonly number[]): number {
+  return UNITS.indexOf(unit);
+}
+
+function single(
+  technique: Technique,
+  cell: number,
+  digit: number,
+  units: number[],
+): StepInfo {
+  return {
+    technique,
+    cells: [cell],
+    digits: [digit],
+    units,
+    covers: [],
+    place: { cell, digit },
+  };
+}
+
+function pattern(
+  technique: Technique,
+  cells: number[],
+  digits: number[],
+  units: (number | readonly number[])[],
+  covers: (number | readonly number[])[],
+): StepInfo {
+  const idx = (u: number | readonly number[]) =>
+    typeof u === "number" ? u : unitIndex(u);
+  return {
+    technique,
+    cells: [...cells].sort((x, y) => x - y),
+    digits,
+    units: units.map(idx),
+    covers: covers.map(idx),
+  };
+}
 
 /** Techniques from easiest to hardest. */
 const STEPS: [Technique, Step][] = [
   ["hiddenSingle", hiddenSingle],
   ["nakedSingle", nakedSingle],
   ["lockedCandidates", lockedCandidates],
-  ["nakedPair", nakedSubset(2)],
-  ["hiddenPair", hiddenSubset(2)],
-  ["nakedTriple", nakedSubset(3)],
-  ["hiddenTriple", hiddenSubset(3)],
-  ["xWing", fish(2)],
+  ["nakedPair", nakedSubset("nakedPair", 2)],
+  ["hiddenPair", hiddenSubset("hiddenPair", 2)],
+  ["nakedTriple", nakedSubset("nakedTriple", 3)],
+  ["hiddenTriple", hiddenSubset("hiddenTriple", 3)],
+  ["xWing", fish("xWing", 2)],
   ["yWing", yWing],
-  ["swordfish", fish(3)],
+  ["swordfish", fish("swordfish", 3)],
 ];
 
 /**
@@ -387,4 +496,41 @@ function singlesLevel(top: Technique | null, grid: Grid): Difficulty {
  */
 export function rateDifficulty(grid: Grid): Difficulty {
   return ratePuzzle(grid).difficulty ?? "expert";
+}
+
+/** The next cell a player can fill by logic, and the steps that lead to it. */
+export interface NextPlacement {
+  /** The single (naked or hidden) that fills the cell. */
+  step: StepInfo & { place: { cell: number; digit: number } };
+  /** Eliminations the rater needed first, in order (empty for plain singles). */
+  before: StepInfo[];
+}
+
+/**
+ * Walk the rater's steps from `grid` until one fills a cell. Returns null if
+ * the grid is invalid, full, or the techniques get stuck before filling one.
+ */
+export function nextPlacement(grid: Grid): NextPlacement | null {
+  if (grid.length !== CELLS || hasConflicts(grid)) return null;
+  const b = new Board(grid);
+  b.record = true;
+  const before: StepInfo[] = [];
+  while (!b.isFilled() && !b.isStuck()) {
+    if (!STEPS.some(([, step]) => step(b))) return null;
+    const found = b.take();
+    if (!found) return null;
+    if (found.place) {
+      return {
+        step: found as NextPlacement["step"],
+        before,
+      };
+    }
+    before.push(found);
+  }
+  return null;
+}
+
+/** Candidate digits of each empty cell of `grid` (0 for filled cells). */
+export function candidatesOf(grid: Grid): number[] {
+  return new Board(grid).cands;
 }

@@ -120,6 +120,45 @@ describe("app", () => {
     expect(cell(73).classList.contains("selected")).toBe(true);
   });
 
+  it("gives a hint in two steps and hides it after a move", () => {
+    const hintButton = button(".hint");
+    const status = () => root.querySelector(".status")!.textContent;
+    hintButton.click();
+    expect(status()).toMatch(
+      /^💡 Look for a hidden single in (row|column|box) \d\.$/,
+    );
+    const target = root.querySelector<HTMLButtonElement>(".hint-target")!;
+    const i = Number(target.dataset.index);
+    expect(app.getState().values[i]).toBe(0);
+    expect(target.classList.contains("selected")).toBe(true);
+    expect(root.querySelectorAll(".hint-area")).toHaveLength(9);
+    // Asking again gives the digit.
+    key("h");
+    const digit = Number(EASY_SOLUTION[i]);
+    expect(status()).toMatch(
+      new RegExp(
+        `^💡 ${digit} goes in the highlighted cell: it's the only place for ${digit} in`,
+      ),
+    );
+    padButton(digit).click();
+    expect(app.getState().values[i]).toBe(digit);
+    expect(root.querySelector(".hint-target")).toBeNull();
+    expect(root.querySelector(".hint-area")).toBeNull();
+    expect(status()).toBe("");
+  });
+
+  it("hints at a wrong digit first", () => {
+    cell(2).click();
+    padButton(1).click(); // wrong; answer is 4
+    cell(40).click();
+    button(".hint").click();
+    expect(root.querySelector(".status")!.textContent).toBe(
+      "💡 The highlighted cell (row 1, column 3) is wrong.",
+    );
+    expect(cell(2).classList.contains("hint-target")).toBe(true);
+    expect(cell(2).classList.contains("selected")).toBe(true);
+  });
+
   it("reports mistakes on check", () => {
     cell(2).click();
     padButton(1).click(); // wrong; answer is 4

@@ -9,6 +9,7 @@ import {
 import type { Difficulty } from "./generator";
 import {
   BEGINNER_CLUES,
+  nextPlacement,
   rateDifficulty,
   ratePuzzle,
   type Technique,
@@ -127,5 +128,61 @@ describe("ratePuzzle", () => {
     bad[2] = 5;
     expect(ratePuzzle(bad).difficulty).toBeNull();
     expect(ratePuzzle([1, 2, 3]).solved).toBe(false);
+  });
+});
+
+describe("nextPlacement", () => {
+  for (const [technique, line] of NEEDS) {
+    it(`walks to the solution and shows the ${technique} on the way`, () => {
+      const [puzzle, solution] = line.split(" ") as [string, string];
+      let grid = parseGrid(puzzle);
+      const seen = new Set<Technique>();
+      for (;;) {
+        const next = nextPlacement(grid);
+        if (!next) break;
+        const { cell, digit } = next.step.place;
+        expect(grid[cell]).toBe(0);
+        expect(digit).toBe(Number(solution[cell]));
+        expect(["nakedSingle", "hiddenSingle"]).toContain(next.step.technique);
+        expect(next.step.cells).toEqual([cell]);
+        for (const s of next.before) {
+          expect(s.place).toBeUndefined();
+          expect(s.cells.length).toBeGreaterThan(0);
+          expect(s.digits.length).toBeGreaterThan(0);
+          seen.add(s.technique);
+        }
+        grid = [...grid];
+        grid[cell] = digit;
+      }
+      expect(serializeGrid(grid)).toBe(solution);
+      if (TECHNIQUE_DIFFICULTY[technique] !== "easy") {
+        expect(seen.has(technique)).toBe(true);
+      }
+    });
+  }
+
+  it("finds a hidden single with its unit", () => {
+    const next = nextPlacement(parseGrid(EASY_PUZZLE))!;
+    expect(next.before).toEqual([]);
+    expect(next.step.technique).toBe("hiddenSingle");
+    const unit = next.step.units[0]!;
+    expect(unit).toBeGreaterThanOrEqual(0);
+    expect(unit).toBeLessThan(27);
+  });
+
+  it("returns null when stuck, full or invalid", () => {
+    // HARD_PUZZLE gets stuck before filling anything... or after a few cells.
+    let grid = parseGrid(HARD_PUZZLE);
+    for (let n = 0; n < 81; n++) {
+      const next = nextPlacement(grid);
+      if (!next) break;
+      grid = [...grid];
+      grid[next.step.place.cell] = next.step.place.digit;
+    }
+    expect(grid.includes(0)).toBe(true);
+    expect(nextPlacement(parseGrid(EASY_SOLUTION))).toBeNull();
+    const bad = parseGrid(EASY_PUZZLE);
+    bad[2] = 5;
+    expect(nextPlacement(bad)).toBeNull();
   });
 });

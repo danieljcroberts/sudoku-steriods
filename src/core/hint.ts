@@ -1,0 +1,201 @@
+import { CELLS, colOf, type Grid, rowOf, UNITS } from "./board";
+import {
+  candidatesOf,
+  nextPlacement,
+  type StepInfo,
+  type Technique,
+} from "./rater";
+
+/**
+ * Hints: the next cell a player can fill and how to see it, using the rater's
+ * techniques. A hint has two levels: the first points at the cell and names
+ * the technique, the second also gives the digit and explains why.
+ */
+
+export type Hint =
+  /** A placed digit that doesn't match the solution. */
+  | { kind: "mistake"; cell: number }
+  /**
+   * A logical step: `before` are the eliminations needed first (the last one
+   * is the one to look for), `step` the single that fills `cell`.
+   */
+  | {
+      kind: "step";
+      cell: number;
+      digit: number;
+      step: StepInfo;
+      before: StepInfo[];
+    }
+  /** The rater's techniques are stuck: the cell with the fewest options. */
+  | { kind: "guess"; cell: number; digit: number; options: number[] };
+
+export const TECHNIQUE_NAMES: Record<Technique, string> = {
+  nakedSingle: "naked single",
+  hiddenSingle: "hidden single",
+  lockedCandidates: "locked candidates",
+  nakedPair: "naked pair",
+  hiddenPair: "hidden pair",
+  nakedTriple: "naked triple",
+  hiddenTriple: "hidden triple",
+  xWing: "X-wing",
+  yWing: "Y-wing",
+  swordfish: "swordfish",
+};
+
+/**
+ * The hint for a board, or null if it is full and correct. Wrong digits come
+ * first, since logic from a wrong board leads nowhere.
+ */
+export function findHint(values: Grid, solution: Grid): Hint | null {
+  const wrong = values.findIndex((v, i) => v !== 0 && v !== solution[i]);
+  if (wrong !== -1) return { kind: "mistake", cell: wrong };
+  if (values.every((v) => v !== 0)) return null;
+  const next = nextPlacement(values);
+  if (next) {
+    const { cell, digit } = next.step.place!;
+    return {
+      kind: "step",
+      cell,
+      digit,
+      step: next.step,
+      before: next.before,
+    };
+  }
+  const cands = candidatesOf(values);
+  let cell = -1;
+  for (let i = 0; i < CELLS; i++) {
+    if (values[i] !== 0) continue;
+    if (cell === -1 || count(cands[i]!) < count(cands[cell]!)) cell = i;
+  }
+  return {
+    kind: "guess",
+    cell,
+    digit: solution[cell]!,
+    options: digits(cands[cell]!),
+  };
+}
+
+/** Cells to highlight: the cell to fill, its unit, and the pattern to spot. */
+export function hintCells(hint: Hint): {
+  target: number;
+  area: number[];
+  pattern: number[];
+} {
+  if (hint.kind !== "step") return { target: hint.cell, area: [], pattern: [] };
+  const last = hint.before.at(-1);
+  return {
+    target: hint.cell,
+    area: hint.step.units.flatMap((u) => [...UNITS[u]!]),
+    pattern: last ? last.cells : [],
+  };
+}
+
+/** What to say: level 1 points the way, level 2 gives the answer. */
+export function hintText(hint: Hint, level: 1 | 2): string {
+  if (hint.kind === "mistake") {
+    return `The highlighted ${cellName(hint.cell)} is wrong.`;
+  }
+  if (hint.kind === "guess") {
+    if (level === 1) {
+      return `This one needs more than the techniques I know. The highlighted cell has the fewest options: ${hint.options.join(", ")}.`;
+    }
+    return `The highlighted cell is ${hint.digit}.`;
+  }
+  const { step, before, digit } = hint;
+  const single = singleText(step);
+  const last = before.at(-1);
+  if (level === 1) {
+    if (!last) return `Look for a ${single}.`;
+    const chain = before.slice(-3).map(where);
+    chain[chain.length - 1] += " (dashed cells)";
+    const more = before.length > 3 ? "a few steps, then " : "";
+    return `Look for ${more}${chain.join(", then ")}. That leads to a ${single}.`;
+  }
+  const why =
+    step.technique === "hiddenSingle"
+      ? `it's the only place for ${digit} in ${unitName(step.units[0]!)}`
+      : `it's the only digit left for that cell`;
+  const reveal = `${digit} goes in the highlighted cell: ${why}.`;
+  return last ? `${explain(last)} ${capitalize(reveal)}` : capitalize(reveal);
+}
+
+function singleText(step: StepInfo): string {
+  return step.technique === "hiddenSingle"
+    ? `hidden single in ${unitName(step.units[0]!)}`
+    : `naked single`;
+}
+
+/** "a naked pair in row 3", "an X-wing on 4", "a Y-wing". */
+function where(s: StepInfo): string {
+  const name = TECHNIQUE_NAMES[s.technique];
+  switch (s.technique) {
+    case "lockedCandidates":
+      return `locked candidates for ${s.digits[0]} in ${unitName(s.units[0]!)}`;
+    case "xWing":
+      return `an ${name} on ${s.digits[0]}`;
+    case "swordfish":
+      return `a ${name} on ${s.digits[0]}`;
+    case "yWing":
+      return `a ${name}`;
+    default:
+      return `a ${name} in ${unitName(s.units[0]!)}`;
+  }
+}
+
+/** Why the elimination step works, in a sentence or two. */
+function explain(s: StepInfo): string {
+  const ds = list(s.digits);
+  switch (s.technique) {
+    case "lockedCandidates":
+    case "xWing":
+    case "swordfish":
+      return `In ${unitList(s.units)}, ${ds} can only go in ${unitList(s.covers)}, so no other cell in ${unitList(s.covers)} can be ${ds}.`;
+    case "nakedPair":
+    case "nakedTriple":
+      return `The dashed cells in ${unitName(s.units[0]!)} can only hold ${ds} between them, so ${ds} can't go anywhere else in ${unitName(s.units[0]!)}.`;
+    case "hiddenPair":
+    case "hiddenTriple":
+      return `In ${unitName(s.units[0]!)}, ${ds} only fit in the dashed cells, so those cells can't hold anything else.`;
+    case "yWing":
+      return `Y-wing: whatever goes in ${cellName(s.cells[0]!)}, one of the other dashed cells is ${ds}, so no cell that sees both of them can be ${ds}.`;
+    default:
+      return "";
+  }
+}
+
+export function unitName(u: number): string {
+  const kind = u < 9 ? "row" : u < 18 ? "column" : "box";
+  return `${kind} ${(u % 9) + 1}`;
+}
+
+/** "rows 2 and 7", "box 3". */
+function unitList(units: number[]): string {
+  if (units.length === 1) return unitName(units[0]!);
+  const kind = units[0]! < 9 ? "rows" : units[0]! < 18 ? "columns" : "boxes";
+  return `${kind} ${list(units.map((u) => (u % 9) + 1))}`;
+}
+
+function cellName(i: number): string {
+  return `cell (row ${rowOf(i) + 1}, column ${colOf(i) + 1})`;
+}
+
+function list(items: (string | number)[]): string {
+  if (items.length <= 1) return items.join("");
+  return `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
+}
+
+function capitalize(s: string): string {
+  return s[0]!.toUpperCase() + s.slice(1);
+}
+
+function count(mask: number): number {
+  let n = 0;
+  for (let m = mask; m; m &= m - 1) n++;
+  return n;
+}
+
+function digits(mask: number): number[] {
+  const out: number[] = [];
+  for (let d = 1; d <= 9; d++) if (mask & (1 << d)) out.push(d);
+  return out;
+}

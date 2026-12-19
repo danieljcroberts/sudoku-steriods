@@ -62,6 +62,7 @@ import {
   type SetupMessage,
   setupMessage,
 } from "../core/live";
+import { findHint, type Hint, hintCells, hintText } from "../core/hint";
 import { randomSeed } from "../core/random";
 import {
   type BestTimes,
@@ -222,6 +223,8 @@ export interface AppHandle {
   undo(): void;
   redo(): void;
   setNotesMode(on: boolean): void;
+  /** What the Hint button does: point at the next cell, then give its digit. */
+  showHint(): void;
   /** Start a new game right away, without asking. */
   newGame(difficulty: Difficulty): void;
   /** What the "New game" button does: asks first if there is progress to lose. */
@@ -311,6 +314,12 @@ export function mountApp(
   let selected: number | null = null;
   let message = "";
   let notesMode = false;
+  /**
+   * The hint on show, for the board values it was made for (a new value hides
+   * it). Level 1 points at the cell, level 2 also gives the digit.
+   */
+  let hint: { values: GameState["values"]; hint: Hint; level: 1 | 2 } | null =
+    null;
   /** Game waiting for confirmation, or null when not asking. */
   let pending: PendingGame | null = null;
   /** True while a new game is being generated (the board is on hold). */
@@ -574,7 +583,10 @@ export function mountApp(
   erase.type = "button";
   erase.dataset.value = "0";
   erase.setAttribute("aria-label", "Erase");
-  actions.append(undoButton, redoButton, notesButton, erase);
+  const hintButton = el("button", "hint", "💡 Hint");
+  hintButton.type = "button";
+  hintButton.title = "Hint (H)";
+  actions.append(undoButton, redoButton, notesButton, erase, hintButton);
 
   const footer = el("div", "footer");
   const themeLabel = el("label", "theme-label", "Theme ");
@@ -870,6 +882,9 @@ export function mountApp(
       selected === null ? new Set<number>() : new Set(PEERS[selected]);
     const selectedValue = selected === null ? 0 : state.values[selected]!;
     const partners = partnerCells();
+    const shown = hint?.values === state.values ? hintCells(hint.hint) : null;
+    const area = new Set(shown?.area);
+    const pattern = new Set(shown?.pattern);
     for (let i = 0; i < CELLS; i++) {
       const v = state.values[i]!;
       const cell = cells[i]!;
@@ -879,6 +894,9 @@ export function mountApp(
       cell.classList.toggle("selected", i === selected);
       cell.classList.toggle("peer", peers.has(i));
       cell.classList.toggle("partner", partners.has(i));
+      cell.classList.toggle("hint-target", shown?.target === i);
+      cell.classList.toggle("hint-area", area.has(i));
+      cell.classList.toggle("hint-pattern", pattern.has(i));
       cell.classList.toggle(
         "same",
         selectedValue !== 0 && v === selectedValue && i !== selected,
@@ -892,6 +910,7 @@ export function mountApp(
     notesButton.classList.toggle("active", notesMode);
     undoButton.disabled = !canUndo(history) || solved;
     redoButton.disabled = !canRedo(history) || solved;
+    hintButton.disabled = solved || generating;
     renderTimer();
     renderBest();
     renderDaily();
@@ -987,6 +1006,27 @@ export function mountApp(
 
   function redo(): void {
     travel(redoHistory);
+  }
+
+  /** Point at the next cell to fill; asked again, give its digit too. */
+  function showHint(): void {
+    if (isComplete(state) || generating) return;
+    if (raceWaiting()) {
+      message = "The race starts when your friend joins.";
+      render();
+      return;
+    }
+    if (hint?.values === state.values && hint.level === 1) {
+      hint = { ...hint, level: 2 };
+    } else {
+      const found = findHint(state.values, state.solution);
+      if (!found) return;
+      hint = { values: state.values, hint: found, level: 1 };
+    }
+    selected = hint.hint.cell;
+    message = `💡 ${hintText(hint.hint, hint.level)}`;
+    dismissPending();
+    render();
   }
 
   function setNotesMode(on: boolean): void {
@@ -1768,6 +1808,7 @@ export function mountApp(
   undoButton.addEventListener("click", undo);
   redoButton.addEventListener("click", redo);
   notesButton.addEventListener("click", () => setNotesMode(!notesMode));
+  hintButton.addEventListener("click", showHint);
   newButton.addEventListener("click", () =>
     requestNewGame(difficultySelect.value as Difficulty),
   );
@@ -1863,6 +1904,7 @@ export function mountApp(
     } else if (e.ctrlKey || e.metaKey || e.altKey) return;
     else if (/^[1-9]$/.test(e.key)) input(Number(e.key));
     else if (e.key === "n" || e.key === "N") setNotesMode(!notesMode);
+    else if (e.key === "h" || e.key === "H") showHint();
     else if (e.key === "u" || e.key === "U") undo();
     else if (e.key === "r" || e.key === "R") redo();
     else if (e.key === "Backspace" || e.key === "Delete" || e.key === "0")
@@ -1930,6 +1972,7 @@ export function mountApp(
     undo,
     redo,
     setNotesMode,
+    showHint,
     newGame: startNewGame,
     requestNewGame,
     playDaily,
