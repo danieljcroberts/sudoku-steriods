@@ -357,7 +357,7 @@ describe("app", () => {
     expect(select.value).toBe("hard");
   });
 
-  it("offers beginner to extreme levels", () => {
+  it("offers beginner to fiendish levels", () => {
     const select = root.querySelector<HTMLSelectElement>(".difficulty")!;
     expect([...select.options].map((o) => o.textContent)).toEqual([
       "Beginner",
@@ -366,8 +366,9 @@ describe("app", () => {
       "Hard",
       "Expert",
       "Extreme",
+      "Fiendish",
     ]);
-    for (const level of ["beginner", "extreme"]) {
+    for (const level of ["beginner", "fiendish"]) {
       select.value = level;
       button(".new-game").click();
       expect(app.getState().difficulty).toBe(level);
@@ -1501,7 +1502,7 @@ describe("app", () => {
     it("opens a puzzle link on start and strips it from the URL", () => {
       const replaced = remount(`${BASE}?p=${HARD}&x=1`);
       expect(app.getState().givens).toEqual(parseGrid(HARD_PUZZLE));
-      expect(app.getState().difficulty).toBe("extreme");
+      expect(app.getState().difficulty).toBe("fiendish");
       expect(replaced).toEqual([`${BASE}?x=1`]);
       // The opened puzzle is saved, so a reload resumes it.
       expect(JSON.parse(storage.getItem(STORAGE_KEY)!).givens).toEqual(
@@ -1530,7 +1531,7 @@ describe("app", () => {
       remount(`${BASE}?p=${HARD}`);
       const confirm = root.querySelector<HTMLElement>(".confirm")!;
       expect(confirm.hidden).toBe(false);
-      expect(confirm.textContent).toMatch(/shared extreme puzzle/);
+      expect(confirm.textContent).toMatch(/shared fiendish puzzle/);
       expect(app.getState().values[2]).toBe(4);
       button(".confirm-yes").click();
       expect(app.getState().givens).toEqual(parseGrid(HARD_PUZZLE));

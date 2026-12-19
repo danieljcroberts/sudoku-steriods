@@ -5,6 +5,7 @@ import {
   EASY_SOLUTION,
   EXPERT_NEEDS,
   EXTREME_NEEDS,
+  HARD_PUZZLE,
 } from "./fixtures";
 import {
   findHint,
@@ -44,11 +45,10 @@ describe("techniqueNote", () => {
     expect(parts.map((p) => p.text).join("")).toBe(
       techniqueNote(puzzle(EXPERT_NEEDS.xChain)),
     );
-    const beyond = techniqueParts(puzzle(EXTREME_NEEDS.forcingChain));
-    expect(beyond.filter((p) => p.technique).map((p) => p.technique)).toEqual([
-      "xChain",
-      "xyChain",
-      "forcingChain",
+    expect(techniqueParts(parseGrid(HARD_PUZZLE))).toEqual([
+      { text: "Needed: more than a " },
+      { text: "forcing chain", technique: "forcingChain" },
+      { text: "." },
     ]);
     expect(techniqueParts(parseGrid(EASY_SOLUTION))).toEqual([]);
   });
@@ -64,9 +64,15 @@ describe("techniqueNote", () => {
     );
   });
 
-  it("points past the rater for extreme puzzles", () => {
+  it("names the chain extreme and fiendish puzzles need", () => {
+    expect(techniqueNote(puzzle(EXTREME_NEEDS.xyChain))).toBe(
+      "Needed: XY-chain.",
+    );
     expect(techniqueNote(puzzle(EXTREME_NEEDS.forcingChain))).toBe(
-      "Needed: more than an X-chain (an XY-chain or forcing chain).",
+      "Needed: Forcing chain.",
+    );
+    expect(techniqueNote(parseGrid(HARD_PUZZLE))).toBe(
+      "Needed: more than a forcing chain.",
     );
   });
 

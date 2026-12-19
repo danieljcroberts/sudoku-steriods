@@ -41,10 +41,10 @@ export const TECHNIQUE_DIFFICULTY: Record<Technique, Difficulty> = {
   xyzWing: "expert",
   simpleColouring: "expert",
   xChain: "expert",
-  // Hint-only (HINT_STEPS): the rater doesn't use these, so ratings and the
-  // generator are unchanged and puzzles needing them stay "extreme".
+  // Chains (CHAIN_STEPS): ratePuzzle leaves these out; rateWithChains (and so
+  // rateDifficulty) uses them to split puzzles beyond the core techniques.
   xyChain: "extreme",
-  forcingChain: "extreme",
+  forcingChain: "fiendish",
 };
 
 /**
@@ -60,6 +60,7 @@ const LEVEL: Record<Difficulty, number> = {
   hard: 2,
   expert: 3,
   extreme: 4,
+  fiendish: 5,
 };
 
 export interface Rating {
@@ -72,8 +73,8 @@ export interface Rating {
   /** Hardest technique used, or null if none was needed. */
   hardest: Technique | null;
   /**
-   * Difficulty of the hardest technique (beginner..expert); null if the
-   * puzzle wasn't solved.
+   * Difficulty of the hardest technique (beginner..expert, or extreme and
+   * fiendish from rateWithChains); null if the puzzle wasn't solved.
    */
   difficulty: Difficulty | null;
 }
@@ -794,34 +795,27 @@ const STEPS: [Technique, Step][] = [
 ];
 
 /**
- * What hints may use: the rater's techniques, then chains it leaves out so
- * extreme puzzles still get a logical hint before falling back to a guess.
+ * The chains after the core techniques: rateWithChains (and so rateDifficulty)
+ * and hints use them, ratePuzzle doesn't. An XY-chain makes a puzzle extreme,
+ * a forcing chain fiendish.
  */
-const HINT_STEPS: [Technique, Step][] = [
-  ...STEPS,
+const CHAIN_STEPS: [Technique, Step][] = [
   ["xyChain", xyChain],
   ["forcingChain", forcingChain],
 ];
 
+/** What hints may use: the rater's techniques, then the chains. */
+const HINT_STEPS: [Technique, Step][] = [...STEPS, ...CHAIN_STEPS];
+
 /**
- * Solve with logic only and report which techniques were needed. Pass
- * `maxDifficulty` to stop early once a harder technique would be needed
- * (the result is then unsolved); the generator uses this to save time.
+ * Apply `steps` (easiest first, back to the easiest after any progress) until
+ * the grid is full or none helps. Counts uses; returns the hardest index used.
  */
-export function ratePuzzle(grid: Grid, maxDifficulty?: Difficulty): Rating {
-  const uses: Partial<Record<Technique, number>> = {};
-  if (grid.length !== CELLS || hasConflicts(grid)) {
-    return {
-      solved: false,
-      grid: [...grid],
-      uses,
-      hardest: null,
-      difficulty: null,
-    };
-  }
-  const limit = LEVEL[maxDifficulty ?? "extreme"];
-  const steps = STEPS.filter(([t]) => LEVEL[TECHNIQUE_DIFFICULTY[t]] <= limit);
-  const b = new Board(grid);
+function runSteps(
+  b: Board,
+  steps: [Technique, Step][],
+  uses: Partial<Record<Technique, number>>,
+): number {
   let hardest = -1;
   while (!b.isFilled() && !b.isStuck()) {
     const k = steps.findIndex(([, step]) => step(b));
@@ -830,8 +824,26 @@ export function ratePuzzle(grid: Grid, maxDifficulty?: Difficulty): Rating {
     uses[t] = (uses[t] ?? 0) + 1;
     hardest = Math.max(hardest, k);
   }
+  return hardest;
+}
+
+function invalidRating(grid: Grid): Rating {
+  return {
+    solved: false,
+    grid: [...grid],
+    uses: {},
+    hardest: null,
+    difficulty: null,
+  };
+}
+
+function finish(
+  b: Board,
+  grid: Grid,
+  uses: Partial<Record<Technique, number>>,
+  top: Technique | null,
+): Rating {
   const solved = b.isFilled() && !hasConflicts(b.values);
-  const top = hardest === -1 ? null : steps[hardest]![0];
   return {
     solved,
     grid: b.values,
@@ -839,6 +851,41 @@ export function ratePuzzle(grid: Grid, maxDifficulty?: Difficulty): Rating {
     hardest: top,
     difficulty: solved ? singlesLevel(top, grid) : null,
   };
+}
+
+/**
+ * Solve with logic only and report which techniques were needed. Pass
+ * `maxDifficulty` to stop early once a harder technique would be needed
+ * (the result is then unsolved); the generator uses this to save time.
+ * Leaves out the chains, so puzzles that need them come back unsolved.
+ */
+export function ratePuzzle(grid: Grid, maxDifficulty?: Difficulty): Rating {
+  if (grid.length !== CELLS || hasConflicts(grid)) return invalidRating(grid);
+  const limit = LEVEL[maxDifficulty ?? "expert"];
+  const steps = STEPS.filter(([t]) => LEVEL[TECHNIQUE_DIFFICULTY[t]] <= limit);
+  const b = new Board(grid);
+  const uses: Partial<Record<Technique, number>> = {};
+  const hardest = runSteps(b, steps, uses);
+  return finish(b, grid, uses, hardest === -1 ? null : steps[hardest]![0]);
+}
+
+/**
+ * Like ratePuzzle, but where the core techniques get stuck it carries on
+ * with the chains (XY-chain, then forcing chain), so puzzles beyond the
+ * core rate as extreme or fiendish. Still unsolved (difficulty null) when
+ * even forcing chains get stuck. Ratings up to expert are the same.
+ */
+export function rateWithChains(grid: Grid): Rating {
+  if (grid.length !== CELLS || hasConflicts(grid)) return invalidRating(grid);
+  const b = new Board(grid);
+  const uses: Partial<Record<Technique, number>> = {};
+  const core = runSteps(b, STEPS, uses);
+  let top = core === -1 ? null : STEPS[core]![0];
+  if (!b.isFilled() && !b.isStuck()) {
+    const k = runSteps(b, HINT_STEPS, uses);
+    if (k >= STEPS.length) top = HINT_STEPS[k]![0];
+  }
+  return finish(b, grid, uses, top);
 }
 
 function singlesLevel(top: Technique | null, grid: Grid): Difficulty {
@@ -850,11 +897,12 @@ function singlesLevel(top: Technique | null, grid: Grid): Difficulty {
 }
 
 /**
- * Difficulty of a puzzle known to have exactly one solution: the rater's
- * verdict, or "extreme" when it needs more than the rater's techniques.
+ * Difficulty of a puzzle known to have exactly one solution: beginner..expert
+ * by the core techniques, extreme when XY-chains are enough, fiendish when
+ * it needs forcing chains or more than any technique here.
  */
 export function rateDifficulty(grid: Grid): Difficulty {
-  return ratePuzzle(grid).difficulty ?? "extreme";
+  return rateWithChains(grid).difficulty ?? "fiendish";
 }
 
 /** The next cell a player can fill by logic, and the steps that lead to it. */
@@ -868,7 +916,7 @@ export interface NextPlacement {
 }
 
 /**
- * Walk the rater's steps (plus the hint-only chains in HINT_STEPS) from
+ * Walk the rater's steps (plus the chains, HINT_STEPS) from
  * `grid` until one fills a cell. Returns null if the grid is invalid, full,
  * or the techniques get stuck before filling one.
  */

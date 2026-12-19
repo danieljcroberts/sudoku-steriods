@@ -2,7 +2,7 @@ import { CELLS, colOf, type Grid, rowOf, UNITS } from "./board";
 import {
   candidatesOf,
   nextPlacement,
-  ratePuzzle,
+  rateWithChains,
   type StepInfo,
   type Technique,
 } from "./rater";
@@ -92,12 +92,12 @@ export type NotePart = { text: string; technique?: Technique };
 
 /**
  * The hardest technique a puzzle needs, for the solve message: "Needed:
- * X-chain." Puzzles beyond the rater (extreme) name the hint-only chains.
+ * X-chain." Extreme and fiendish puzzles name the chain they need.
  * Takes a puzzle with one solution (a game's givens); returns no parts when
  * there is nothing to solve.
  */
 export function techniqueParts(givens: Grid): NotePart[] {
-  const rating = ratePuzzle(givens);
+  const rating = rateWithChains(givens);
   const named = (t: Technique): NotePart => ({
     text: TECHNIQUE_NAMES[t],
     technique: t,
@@ -105,13 +105,9 @@ export function techniqueParts(givens: Grid): NotePart[] {
   if (!rating.solved) {
     if (!rating.grid.includes(0)) return [];
     return [
-      { text: "Needed: more than an " },
-      named("xChain"),
-      { text: " (an " },
-      named("xyChain"),
-      { text: " or " },
+      { text: "Needed: more than a " },
       named("forcingChain"),
-      { text: ")." },
+      { text: "." },
     ];
   }
   if (rating.hardest === null) return [];

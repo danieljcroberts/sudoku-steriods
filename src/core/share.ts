@@ -114,7 +114,7 @@ export function parsePuzzleInput(text: string): PuzzleSource {
 
 /**
  * Start a game on a given puzzle. Throws unless the puzzle has exactly one
- * solution. Its difficulty is the rater's verdict, or "extreme" when it needs
+ * solution. Its difficulty is the rater's verdict, or "fiendish" when it needs
  * techniques beyond the rater.
  */
 export function gameFromPuzzle(givens: Grid): GameState {

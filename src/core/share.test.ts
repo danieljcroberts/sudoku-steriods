@@ -82,10 +82,10 @@ describe("share", () => {
     expect(easy.values).toEqual(easy.givens);
     expect(easy.difficulty).toBe("easy");
     expect(easy.elapsed).toBe(0);
-    // Needs more than the rater knows: still playable, labelled extreme.
+    // Needs more than any technique here: still playable, labelled fiendish.
     const hard = gameFromPuzzle(parseGrid(HARD_PUZZLE));
     expect(hard.solution).toEqual(parseGrid(HARD_SOLUTION));
-    expect(hard.difficulty).toBe("extreme");
+    expect(hard.difficulty).toBe("fiendish");
   });
 
   it("refuses puzzles without exactly one solution", () => {
