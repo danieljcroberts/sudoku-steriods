@@ -763,6 +763,83 @@ body {
   color: var(--muted);
 }
 
+.online {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.online-optin {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.online-optin-box {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--entry);
+}
+
+.online-name-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.online-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 1rem;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--fg);
+}
+
+.online-privacy,
+.online-status {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.online-status {
+  color: var(--fg);
+}
+
+.online-player {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.leaderboard-entry.you {
+  background: var(--same);
+  border-radius: 6px;
+  font-weight: 600;
+}
+
+.online-gap {
+  padding: 2px 8px;
+  color: var(--muted);
+}
+
+.online-refresh {
+  align-self: flex-start;
+  font-size: 0.85rem;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--fg);
+}
+
 .leaderboard-empty {
   margin: 0;
   color: var(--muted);

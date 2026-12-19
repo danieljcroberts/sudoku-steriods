@@ -19,6 +19,7 @@ import {
 } from "../core/game";
 import type { SocketLike } from "./live";
 import { Room } from "../../server/room";
+import { newKey, ScoreDay } from "../../server/scores";
 import { nextRoomCode } from "../core/live";
 import {
   type AppHandle,
@@ -31,6 +32,7 @@ import {
   LONG_PRESS_MS,
   mountApp,
   NAME_KEY,
+  ONLINE_KEY,
   STORAGE_KEY,
   THEME_KEY,
 } from "./app";
@@ -1968,5 +1970,208 @@ describe("generating off the main thread", () => {
     call.release();
     await flush();
     expect(app.getState()).toEqual(dailyGame(day));
+  });
+});
+
+describe("online daily leaderboard", () => {
+  const MONDAY = "2026-12-21";
+  /** The score server's clock (ms). */
+  let serverNow: number;
+  let days: Map<string, ScoreDay>;
+  /** False: every request fails as if offline. */
+  let reachable: boolean;
+  let requests: string[];
+
+  /** A fake fetch backed by the real score logic (server/scores.ts). */
+  const fakeFetch = async (url: string, init?: RequestInit) => {
+    requests.push(`${init?.method ?? "GET"} ${url}`);
+    if (!reachable) throw new TypeError("Failed to fetch");
+    const u = new URL(url);
+    const m = /^\/scores\/([\d-]+)(\/ticket)?$/.exec(u.pathname)!;
+    const day = m[1]!;
+    if (!days.has(day))
+      days.set(day, new ScoreDay(day, { key: newKey(), entries: {} }));
+    const scores = days.get(day)!;
+    const reply = (data: unknown, status = 200) =>
+      new Response(JSON.stringify(data), { status });
+    if (m[2]) return reply(await scores.ticket(serverNow));
+    if (init?.method === "GET")
+      return reply(scores.board(u.searchParams.get("id")));
+    const out = await scores.submit(
+      JSON.parse(init!.body as string),
+      serverNow,
+    );
+    return out.ok ? reply(out.result) : reply({ error: out.error }, out.status);
+  };
+
+  function mount(): void {
+    app.destroy();
+    app = mountApp(root, {
+      storage,
+      nextSeed: () => 99,
+      now: () => new Date(2026, 11, 21, 10, 30),
+      liveServer: "wss://live.test",
+      createSocket: () => {
+        throw new Error("no sockets here");
+      },
+      fetch: fakeFetch,
+      random: () => 0.5,
+    });
+  }
+
+  /** Reload with the saved game's clock moved on (the server's too). */
+  function playFor(seconds: number): void {
+    const saved = JSON.parse(storage.getItem(STORAGE_KEY)!);
+    storage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ ...saved, elapsed: seconds }),
+    );
+    serverNow += (seconds + 5) * 1000;
+    mount();
+  }
+
+  function solve(): void {
+    const { givens, solution } = app.getState();
+    for (let i = 0; i < 81; i++) {
+      if (givens[i] !== 0) continue;
+      app.select(i);
+      app.input(solution[i]!);
+    }
+  }
+
+  const status = () => root.querySelector(".status")!.textContent;
+  const panel = () => root.querySelector<HTMLElement>(".leaderboard")!;
+  const onlineStatus = () => root.querySelector(".online-status")!.textContent;
+  const rows = () =>
+    [...root.querySelectorAll(".online-list li")].map((r) => r.textContent);
+
+  async function startDaily(): Promise<void> {
+    button(".daily-button").click();
+    await vi.waitFor(() =>
+      expect(app.getOnline().tickets[MONDAY]).toBeDefined(),
+    );
+  }
+
+  beforeEach(() => {
+    serverNow = Date.UTC(2026, 11, 21, 9);
+    days = new Map();
+    reachable = true;
+    requests = [];
+  });
+
+  it("is hidden without a live server", () => {
+    expect(root.querySelector(".online-tab")).toBeNull();
+    button(".leaderboard-toggle").click();
+    expect(root.querySelector<HTMLElement>(".online")!.hidden).toBe(true);
+  });
+
+  it("posts an opted-in daily solve and shows the board", async () => {
+    // Someone else was faster.
+    const other = await fakeFetch(`https://live.test/scores/${MONDAY}/ticket`, {
+      method: "POST",
+    }).then((r) => r.json());
+    mount();
+    await startDaily();
+    serverNow += 600_000;
+    await days.get(MONDAY)!.submit(
+      {
+        id: "zzzz9999",
+        name: "Ada",
+        seconds: 100,
+        puzzle: app.getState().givens.join(""),
+        values: app.getState().solution.join(""),
+        ticket: other,
+      },
+      serverNow,
+    );
+
+    // A daily opens the 🏆 panel on the online tab. Posting is off at first.
+    button(".leaderboard-toggle").click();
+    expect(
+      root.querySelector(".online-tab")!.getAttribute("aria-selected"),
+    ).toBe("true");
+    await vi.waitFor(() => expect(rows()).toEqual(["#11:40Ada"]));
+    expect(onlineStatus()).toMatch(/1 player today. Turn on posting/);
+    const optIn = root.querySelector<HTMLInputElement>(".online-optin-box")!;
+    expect(optIn.checked).toBe(false);
+    optIn.click();
+    expect(app.getOnline().enabled).toBe(true);
+    const name = root.querySelector<HTMLInputElement>(".online-name")!;
+    name.value = "Dan";
+    name.dispatchEvent(new Event("input"));
+    expect(app.getName()).toBe("Dan");
+
+    playFor(300);
+    solve();
+    expect(status()).toMatch(/Posting your time/);
+    await vi.waitFor(() => expect(status()).toMatch(/🌐 #2 of 2 today\./));
+    expect(app.getOnline().pending).toBeNull();
+
+    button(".leaderboard-toggle").click();
+    await vi.waitFor(() =>
+      expect(rows()).toEqual(["#11:40Ada", "#25:00Dan (you)"]),
+    );
+    expect(root.querySelector(".online-list .you")).not.toBeNull();
+    expect(onlineStatus()).toBe("You're #2 of 2 today.");
+    // Your own solves are still a tab away.
+    button('.leaderboard-tab[data-difficulty="easy"]').click();
+    expect(root.querySelector<HTMLElement>(".online")!.hidden).toBe(true);
+    expect(root.querySelector(".leaderboard-title")!.textContent).toBe(
+      "Your solves",
+    );
+  });
+
+  it("doesn't post without opting in, but can post right after", async () => {
+    mount();
+    await startDaily();
+    playFor(200);
+    solve();
+    expect(status()).toMatch(/Post it on the 🌐 board from 🏆/);
+    expect(
+      requests.filter((r) => r.startsWith("POST") && !r.endsWith("ticket")),
+    ).toEqual([]);
+    app.openBoard("online");
+    root.querySelector<HTMLInputElement>(".online-optin-box")!.click();
+    await vi.waitFor(() => expect(status()).toMatch(/🌐 #1 of 1 today\./));
+    expect(panel().hidden).toBe(false);
+  });
+
+  it("keeps a solve made offline and posts it later", async () => {
+    mount();
+    await startDaily();
+    app.setOnlineEnabled(true);
+    playFor(200);
+    reachable = false;
+    solve();
+    await vi.waitFor(() =>
+      expect(status()).toMatch(/Offline: your time will be posted/),
+    );
+    expect(JSON.parse(storage.getItem(ONLINE_KEY)!).pending.day).toBe(MONDAY);
+
+    reachable = true;
+    mount();
+    await vi.waitFor(() => expect(app.getOnline().pending).toBeNull());
+    expect(days.get(MONDAY)!.board(app.getOnline().id).you).toEqual({
+      rank: 1,
+      seconds: 200,
+    });
+  });
+
+  it("says so when the server refuses a time", async () => {
+    mount();
+    await startDaily();
+    app.setOnlineEnabled(true);
+    // Claims 20 minutes, but the ticket is only a minute old.
+    const saved = JSON.parse(storage.getItem(STORAGE_KEY)!);
+    storage.setItem(STORAGE_KEY, JSON.stringify({ ...saved, elapsed: 1200 }));
+    serverNow += 60_000;
+    mount();
+    solve();
+    await vi.waitFor(() =>
+      expect(status()).toMatch(
+        /didn't take this time \(Time longer than the ticket allows\)/,
+      ),
+    );
+    expect(app.getOnline().pending).toBeNull();
   });
 });

@@ -33,11 +33,13 @@ src/core/   pure game logic: no DOM, no window, no localStorage
   theme.ts      THEMES (auto/light/dark/sepia/contrast), labels, parseTheme for saved values
   challenge.ts  challenge (`vs`/`by`/`f`) and co-op progress (`v`/`n`/`t`) link params, notes packing, time comparison
   live.ts       live play protocol (setup/hello/progress/move/cursor), validation, room codes (nextRoomCode for rematches), filledCount, diffMoves/applyMove, leaderOf
+  online-scores.ts online daily leaderboard: request/response shapes (Ticket, Submission, OnlineBoard) + validation, onlineName, scoresBase (wss -> https), saved settings (opt-in, id, tickets, pending)
   share.ts      share links (?p=<81 chars>, ?seed=N&d=hard) and pasted puzzles -> GameState
   fixtures.ts   known puzzles for tests
 src/ui/     plain-DOM UI
   app.ts        mountApp(root, { storage, nextSeed }) returns a handle (used by tests)
   live.ts       LiveConnection: WebSocket to a room, queues while offline, reconnects with backoff
+  online.ts     OnlineScores: fetch client for the online daily board (injectable fetch, never throws)
   generate.ts   GenerateFn + workerGenerator (Web Worker client; falls back to the main thread if the worker dies) + handleGenerate
   generator.worker.ts the worker entry (main.ts loads it with `new Worker(new URL(...), { type: "module" })`)
   live-config.ts LIVE_SERVER: the live server URL ("" hides the live modes); app tests mock it to ""
@@ -47,7 +49,7 @@ src/pwa/    offline / installable (PWA) support
   plugin.ts     Vite plugin that emits sw.js at build time; PUBLIC_ASSETS lists public/ files to precache
   register.ts   registerServiceWorker(navigator), called from main.ts in production only
 public/     manifest.webmanifest + icons (+ .well-known/assetlinks.json for the TWA), copied as-is into the build
-server/     live-play relay: Cloudflare Worker + Durable Object (worker.ts), pure room logic (room.ts, tested); not in the Vite build
+server/     live-play relay + online daily scores: Cloudflare Worker + Durable Objects (worker.ts), pure room logic (room.ts) and score logic (scores.ts), both tested; not in the Vite build
 src/main.ts entry point (mounts the app with window.localStorage)
 ```
 
@@ -103,6 +105,13 @@ src/main.ts entry point (mounts the app with window.localStorage)
 - Joining asks first via the confirm bar ("Join") when there is progress; saying no or playing on leaves the room. Starting any other game leaves the room.
 - The current room (`{ room, mode, id, seq }`) is saved under `sudoku-steriods:live`, so a reload rejoins and applies only moves with a higher `seq`.
 - Tests: `src/ui/app.test.ts` "live play" runs two apps against the real `Room` behind fake sockets (`mountApp` options `liveServer`, `createSocket`, `random`).
+
+## Online daily leaderboard
+
+- Only the daily puzzle has a global board (everyone plays the same grid). It lives on the live server's host (`scoresBase(LIVE_SERVER)`, https), so it is hidden whenever `LIVE_SERVER` is "" (app tests mock it to ""; the online tests pass `liveServer` and a `fetch` backed by the real `server/scores.ts`).
+- Server: `/scores/<day>` (GET `?id=` = top `ONLINE_TOP` = 50 + your place; POST = submit) and `POST /scores/<day>/ticket`. One `ScoreBoard` Durable Object per day (migration `v2`), which keeps a random HMAC key (so no Worker secret is needed) and one entry per player id (their best time). Anti-cheat is in `server/scores.ts` (ticket signature/age, claimed time ≤ real time since the ticket + slack, a solved grid keeping the givens, ≥ 1 s per empty cell, submissions per id); the worker refuses days that aren't today/yesterday somewhere. The server can't regenerate the puzzle (too slow for the CPU limit), so it shows the puzzle most players posted.
+- Client: settings under `sudoku-steriods:online` (`OnlineSettings`: `enabled` opt-in, off by default; random `id`; start `tickets` by day; one `pending` solve). A ticket is fetched whenever a daily starts (and at mount for an unsolved daily), opted in or not (it carries nothing personal), so opting in right after solving can still post. Only the first solve of a day is posted (in `recordSolve`, next to `recordDaily`); co-op solves aren't. Offline/5xx keeps it pending (retried at mount and when the 🌐 tab opens); a 4xx drops it and says why. The solve message adds "🌐 #7 of 213 today." (`onlineNote`).
+- UI: the 🏆 panel gets a "🌐 Today" tab (default when the current game is a daily) with the opt-in checkbox, the name box (same name as challenge links, "Anonymous" when empty), a public-data note, the top 50 with your row `.you`, and your place below if you are further down.
 
 ## PWA / offline
 

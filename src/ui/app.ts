@@ -66,6 +66,16 @@ import {
   setupMessage,
 } from "../core/live";
 import { findHint, type Hint, hintCells, hintText } from "../core/hint";
+import {
+  deserializeOnline,
+  type OnlineBoard,
+  type OnlineSettings,
+  ONLINE_TOP,
+  onlineName,
+  pruneTickets,
+  scoresBase,
+  serializeOnline,
+} from "../core/online-scores";
 import { randomSeed } from "../core/random";
 import {
   type BestTimes,
@@ -115,6 +125,7 @@ import {
 } from "../core/theme";
 import { LiveConnection, type SocketFactory } from "./live";
 import { LIVE_SERVER } from "./live-config";
+import { type FetchFn, OnlineScores } from "./online";
 import type { GenerateFn } from "./generate";
 
 export const STORAGE_KEY = "sudoku-steriods:game";
@@ -134,9 +145,13 @@ export const NAME_KEY = "sudoku-steriods:name";
 export const LIVE_KEY = "sudoku-steriods:live";
 /** Undo/redo steps of the saved game, so undo works after a reload. */
 export const HISTORY_KEY = "sudoku-steriods:history";
+/** Online daily leaderboard: opt-in, player id, start tickets, unsent solve. */
+export const ONLINE_KEY = "sudoku-steriods:online";
 
 /** What the link in the Share panel carries. */
 export type ShareMode = "puzzle" | "challenge" | "progress";
+/** A tab of the 🏆 panel: your solves per difficulty, or today's online board. */
+export type BoardTab = Difficulty | "online";
 /** How long a number-pad press must last to highlight that digit. */
 export const LONG_PRESS_MS = 450;
 
@@ -225,6 +240,11 @@ export interface AppOptions {
   liveServer?: string;
   /** Opens WebSockets to the live server (injectable for tests). */
   createSocket?: SocketFactory;
+  /**
+   * Talks to the online daily leaderboard on the live server's host
+   * (default: the browser's fetch). Unused while `liveServer` is "".
+   */
+  fetch?: FetchFn;
   /** Random numbers in [0, 1) for room codes and player ids. */
   random?: () => number;
   /** Reloads the page (the "Reload" button on the update bar). */
@@ -279,6 +299,15 @@ export interface AppHandle {
   playDaily(): void;
   /** Solve times of the daily puzzles solved, by day. */
   getDailyResults(): DailyResults;
+  /** Online daily leaderboard settings (opt-in, id, tickets, unsent solve). */
+  getOnline(): OnlineSettings;
+  /**
+   * Opt in to (or out of) posting daily times online. Turning it on right
+   * after solving today's daily posts that solve.
+   */
+  setOnlineEnabled(on: boolean): void;
+  /** Open the 🏆 panel on a tab. */
+  openBoard(tab: BoardTab): void;
   /** Link that opens the current puzzle. */
   shareLink(): string;
   /**
@@ -358,8 +387,8 @@ export function mountApp(
   let dailyResults = deserializeDaily(safeGet(storage, DAILY_KEY));
   /** The entry added by the solve just made, to highlight it in the panel. */
   let latest: { difficulty: Difficulty; rank: number } | null = null;
-  /** Difficulty tab shown in the leaderboard panel. */
-  let boardTab: Difficulty = "easy";
+  /** Tab shown in the leaderboard panel. */
+  let boardTab: BoardTab = "easy";
   const now = options.now ?? (() => new Date());
   const themeRoot = options.themeRoot ?? root.ownerDocument.documentElement;
   let theme = parseTheme(safeGet(storage, THEME_KEY));
@@ -413,6 +442,24 @@ export function mountApp(
   let session: LiveSession | null = null;
   /** Which way to play together the Co-op tab shows. */
   let coopMode: CoopMode = liveEnabled ? "race" : "pass";
+  /** The online daily leaderboard (on the live server's host), if any. */
+  const fetchFn: FetchFn | undefined =
+    options.fetch ??
+    (typeof fetch === "function" ? (u, i) => fetch(u, i) : undefined);
+  const scores =
+    liveEnabled && fetchFn
+      ? new OnlineScores(scoresBase(liveServer), fetchFn)
+      : null;
+  let online = deserializeOnline(safeGet(storage, ONLINE_KEY));
+  /** Days whose start ticket is being fetched. */
+  const ticketRequests = new Set<string>();
+  /** Today's online board as last loaded (null: not loaded or failed). */
+  let onlineBoard: OnlineBoard | null = null;
+  let onlineLoad: "idle" | "loading" | "failed" = "idle";
+  /** Posting the pending solve right now. */
+  let posting = false;
+  /** What happened to the daily solve online, added to the solve message. */
+  let onlineNote = "";
 
   // --- Build DOM -----------------------------------------------------------
   root.replaceChildren();
@@ -466,6 +513,41 @@ export function mountApp(
     tabButtons.set(d, tab);
     boardTabs.append(tab);
   }
+  const onlineTab = el("button", "leaderboard-tab online-tab", "🌐 Today");
+  onlineTab.type = "button";
+  onlineTab.setAttribute("role", "tab");
+  onlineTab.dataset.difficulty = "online";
+  onlineTab.title = "Today's daily puzzle, everyone's times";
+  if (scores) boardTabs.append(onlineTab);
+  const onlineBox = el("div", "online");
+  const optInLabel = el("label", "online-optin");
+  const optIn = el("input", "online-optin-box");
+  optIn.type = "checkbox";
+  optInLabel.append(optIn, " Post my daily times online");
+  const onlineNameLabel = el("label", "online-name-label", "Name");
+  const onlineNameInput = el("input", "online-name");
+  onlineNameInput.type = "text";
+  onlineNameInput.maxLength = NAME_MAX;
+  onlineNameInput.placeholder = "Anonymous";
+  onlineNameInput.setAttribute("autocomplete", "nickname");
+  onlineNameLabel.append(onlineNameInput);
+  const onlinePrivacy = el(
+    "p",
+    "online-privacy",
+    "Your name and daily times are shown to everyone. Off until you turn it on.",
+  );
+  const onlineStatus = el("p", "online-status");
+  const onlineList = el("ol", "leaderboard-list online-list");
+  const onlineRefresh = el("button", "online-refresh", "Refresh");
+  onlineRefresh.type = "button";
+  onlineBox.append(
+    optInLabel,
+    onlineNameLabel,
+    onlinePrivacy,
+    onlineStatus,
+    onlineList,
+    onlineRefresh,
+  );
   const boardStats = el("dl", "leaderboard-stats");
   const boardList = el("ol", "leaderboard-list");
   const boardEmpty = el(
@@ -481,6 +563,7 @@ export function mountApp(
     boardStats,
     boardList,
     boardEmpty,
+    onlineBox,
     closeBoard,
   );
 
@@ -929,6 +1012,7 @@ export function mountApp(
           streak > 1
             ? ` Daily done: ${streak} days in a row! 🔥`
             : " Daily done!";
+        if (queueDailySolve()) void postPending();
       }
     }
   }
@@ -937,10 +1021,24 @@ export function mountApp(
     for (const [d, tab] of tabButtons) {
       tab.setAttribute("aria-selected", String(d === boardTab));
     }
-    const entries = leaderboard[boardTab] ?? [];
-    const level = stats[boardTab];
+    onlineTab.setAttribute("aria-selected", String(boardTab === "online"));
+    const tab = boardTab;
+    const isOnline = tab === "online";
+    onlineBox.hidden = !isOnline;
+    boardTitle.textContent = isOnline
+      ? `Daily puzzle, ${shortDay(today())}: everyone's times`
+      : "Your solves";
+    if (tab === "online") {
+      boardStats.hidden = true;
+      boardList.hidden = true;
+      boardEmpty.hidden = true;
+      renderOnline();
+      return;
+    }
+    const entries = leaderboard[tab] ?? [];
+    const level = stats[tab];
     const average = averageTime(level);
-    const best = bestTimes[boardTab] ?? entries[0]?.seconds;
+    const best = bestTimes[tab] ?? entries[0]?.seconds;
     const stat = (label: string, value: string) => {
       const item = el("div", "leaderboard-stat");
       item.append(el("dt", "", label), el("dd", "", value));
@@ -955,7 +1053,7 @@ export function mountApp(
     boardList.replaceChildren(
       ...entries.map((entry, i) => {
         const row = el("li", "leaderboard-entry");
-        if (latest?.difficulty === boardTab && latest.rank === i + 1)
+        if (latest?.difficulty === tab && latest.rank === i + 1)
           row.classList.add("latest");
         row.append(
           el("span", "leaderboard-rank", `#${i + 1}`),
@@ -975,18 +1073,176 @@ export function mountApp(
     boardEmpty.hidden = entries.length > 0;
   }
 
-  function setBoardOpen(open: boolean): void {
+  function setBoardOpen(open: boolean, tab?: BoardTab): void {
     boardPanel.hidden = !open;
     boardButton.setAttribute("aria-expanded", String(open));
     if (open) {
-      boardTab = state.difficulty;
-      renderLeaderboard();
+      // A daily puzzle opens on the online board.
+      showTab(
+        tab ??
+          (scores && state.daily !== undefined ? "online" : state.difficulty),
+      );
     }
   }
 
-  function showTab(d: Difficulty): void {
-    boardTab = d;
+  function showTab(tab: BoardTab): void {
+    boardTab = tab === "online" && !scores ? state.difficulty : tab;
     renderLeaderboard();
+    if (boardTab === "online") {
+      void postPending();
+      void loadOnline();
+    }
+  }
+
+  // --- Online daily leaderboard ----------------------------------------------
+
+  function saveOnline(): void {
+    try {
+      storage?.setItem(ONLINE_KEY, serializeOnline(online));
+    } catch {
+      // As in save(): the settings just won't persist.
+    }
+  }
+
+  /** Get a start ticket for `day`'s daily (once), so its solve can be posted. */
+  function ensureTicket(day: string): void {
+    if (!scores || online.tickets[day] || ticketRequests.has(day)) return;
+    ticketRequests.add(day);
+    void scores.ticket(day).then((ticket) => {
+      ticketRequests.delete(day);
+      if (!ticket || online.tickets[day]) return;
+      online = pruneTickets(
+        { ...online, tickets: { ...online.tickets, [day]: ticket } },
+        today(),
+      );
+      saveOnline();
+    });
+  }
+
+  /** The current game's first solve of its daily, if it can be posted. */
+  function queueDailySolve(): boolean {
+    const day = state.daily;
+    if (!scores || day === undefined) return false;
+    if (!isComplete(state) || dailyResults[day] !== state.elapsed) return false;
+    if (!online.enabled) {
+      onlineNote = "Post it on the 🌐 board from 🏆.";
+      return false;
+    }
+    // Co-op solves aren't one player's time.
+    if (session?.started && session.mode === "coop") return false;
+    const ticket = online.tickets[day];
+    if (!ticket) {
+      onlineNote = "Not posted online: this daily was started offline.";
+      return false;
+    }
+    if (!online.id) online = { ...online, id: newPlayerId(random) };
+    online = {
+      ...online,
+      pending: {
+        day,
+        submission: {
+          id: online.id,
+          name: onlineName(playerName),
+          seconds: state.elapsed,
+          puzzle: state.givens.join(""),
+          values: state.values.join(""),
+          ticket,
+        },
+      },
+    };
+    saveOnline();
+    onlineNote = "🌐 Posting your time…";
+    return true;
+  }
+
+  /** Send the unsent daily solve, if any. */
+  async function postPending(): Promise<void> {
+    const pending = online.pending;
+    if (!scores || !pending || !online.enabled || posting) return;
+    posting = true;
+    const outcome = await scores.submit(pending.day, pending.submission);
+    posting = false;
+    if (online.pending !== pending) return;
+    const shown = state.daily === pending.day && isComplete(state);
+    if (outcome.kind === "offline") {
+      if (shown)
+        onlineNote = "🌐 Offline: your time will be posted when you're back.";
+    } else {
+      online = { ...online, pending: null };
+      saveOnline();
+      if (shown)
+        onlineNote =
+          outcome.kind === "ok"
+            ? `🌐 #${outcome.result.rank} of ${outcome.result.total} today.`
+            : `The online board didn't take this time (${outcome.error}).`;
+      if (outcome.kind === "ok" && boardTab === "online") void loadOnline();
+    }
+    render();
+  }
+
+  async function loadOnline(): Promise<void> {
+    if (!scores) return;
+    onlineLoad = "loading";
+    renderOnline();
+    const board = await scores.board(today(), online.id);
+    if (board) onlineBoard = board;
+    onlineLoad = board ? "idle" : "failed";
+    renderOnline();
+  }
+
+  function setOnlineEnabled(on: boolean): void {
+    if (!scores) return;
+    online = { ...online, enabled: on };
+    if (on && !online.id) online = { ...online, id: newPlayerId(random) };
+    if (!on) online = { ...online, pending: null };
+    saveOnline();
+    // Opting in right after solving today's daily posts that solve.
+    if (on && !online.pending && queueDailySolve()) void postPending();
+    render();
+  }
+
+  function onlineRow(
+    rank: number,
+    name: string,
+    seconds: number,
+    you: boolean,
+  ) {
+    const row = el("li", "leaderboard-entry online-entry");
+    if (you) row.classList.add("you");
+    row.append(
+      el("span", "leaderboard-rank", `#${rank}`),
+      el("span", "leaderboard-time", formatTime(seconds)),
+      el("span", "online-player", you ? `${name} (you)` : name),
+    );
+    return row;
+  }
+
+  function renderOnline(): void {
+    if (boardTab !== "online") return;
+    optIn.checked = online.enabled;
+    if (document.activeElement !== onlineNameInput)
+      onlineNameInput.value = playerName;
+    const board = onlineBoard;
+    const you = board?.you ?? null;
+    const rows = (board?.top ?? []).map((r, i) =>
+      onlineRow(i + 1, r.name, r.seconds, you?.rank === i + 1),
+    );
+    if (you && you.rank > ONLINE_TOP) {
+      rows.push(el("li", "online-gap", "…"));
+      rows.push(onlineRow(you.rank, onlineName(playerName), you.seconds, true));
+    }
+    onlineList.replaceChildren(...rows);
+    onlineList.hidden = rows.length === 0;
+    onlineStatus.textContent =
+      onlineLoad === "loading" && !board
+        ? "Loading…"
+        : onlineLoad === "failed"
+          ? "Couldn't reach the online board. Check your connection."
+          : !board || board.total === 0
+            ? "No times yet today. Solve the daily puzzle to be the first!"
+            : you
+              ? `You're #${you.rank} of ${board.total} today.`
+              : `${board.total} ${board.total === 1 ? "player" : "players"} today.${online.enabled ? "" : " Turn on posting to join them."}`;
   }
 
   function renderCell(
@@ -1099,6 +1355,7 @@ export function mountApp(
     status.textContent = solved
       ? [
           solvedNote || `Solved in ${formatTime(state.elapsed)}! 🎉`,
+          onlineNote,
           session?.started ? session.result : "",
           challengeResult(state.challenge),
           message,
@@ -1293,10 +1550,13 @@ export function mountApp(
     padHighlight = 0;
     message = note;
     solvedNote = "";
+    onlineNote = "";
     save();
     saveHistory();
     render();
     prefetch(state.difficulty);
+    if (state.daily !== undefined && !isComplete(state))
+      ensureTicket(state.daily);
   }
 
   /** Generate a game in the background (needs `generate`). */
@@ -2297,8 +2557,13 @@ export function mountApp(
     const tab = (e.target as HTMLElement).closest<HTMLElement>(
       ".leaderboard-tab",
     );
-    if (tab?.dataset.difficulty) showTab(tab.dataset.difficulty as Difficulty);
+    if (tab?.dataset.difficulty) showTab(tab.dataset.difficulty as BoardTab);
   });
+  optIn.addEventListener("change", () => setOnlineEnabled(optIn.checked));
+  onlineNameInput.addEventListener("input", () =>
+    setName(onlineNameInput.value),
+  );
+  onlineRefresh.addEventListener("click", () => void loadOnline());
   themeSelect.addEventListener("change", () =>
     setTheme(parseTheme(themeSelect.value)),
   );
@@ -2364,6 +2629,9 @@ export function mountApp(
   render();
   openSharedFromUrl();
   prefetch(state.difficulty);
+  if (state.daily !== undefined && !isComplete(state))
+    ensureTicket(state.daily);
+  void postPending();
 
   /** Open a puzzle passed in the page URL, then drop it from the URL. */
   function openSharedFromUrl(): void {
@@ -2410,6 +2678,12 @@ export function mountApp(
     requestNewGame,
     playDaily,
     getDailyResults: () => dailyResults,
+    getOnline: () => online,
+    setOnlineEnabled,
+    openBoard: (tab) => {
+      setShareOpen(false);
+      setBoardOpen(true, tab);
+    },
     shareLink,
     challengeLink,
     progressLink,
