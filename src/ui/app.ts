@@ -242,7 +242,7 @@ interface LiveSession {
   /** Highest message number seen, to skip moves already applied. */
   seq: number;
   names: Map<string, string>;
-  progress: Map<string, { filled: number; solved?: number }>;
+  progress: Map<string, { filled: number; solved?: number; gaveUp?: boolean }>;
   online: Set<string>;
   /** Co-op: the cell each partner has selected. */
   cursors: Map<string, number>;
@@ -2639,6 +2639,7 @@ export function mountApp(
       type: "progress",
       filled: filledCount(state),
       ...(isComplete(state) ? { solved: Math.floor(state.elapsed) } : {}),
+      ...(s.gaveUp ? { gaveUp: true } : {}),
     });
   }
 
@@ -2679,6 +2680,7 @@ export function mountApp(
     if (!s || !raceLost(s)) return;
     const [id, seconds] = raceWinner(s)!;
     s.gaveUp = true;
+    sendProgress(s);
     selected = null;
     padHighlight = 0;
     hint = null;
@@ -2957,7 +2959,12 @@ export function mountApp(
         s.progress.set(m.from, {
           filled: m.filled,
           ...(m.solved !== undefined ? { solved: m.solved } : {}),
+          ...(m.gaveUp ? { gaveUp: true } : {}),
         });
+        if (m.gaveUp && !before?.gaveUp && !replay && s.started) {
+          const gave = `${nameOf(s, m.from)} gave up.`;
+          message = isComplete(state) && message ? `${message} ${gave}` : gave;
+        }
         if (
           m.solved !== undefined &&
           before?.solved === undefined &&
@@ -3093,7 +3100,7 @@ export function mountApp(
       const chip = el(
         "span",
         "racer",
-        `${r.name} ${r.solved !== undefined ? `✓ ${formatTime(r.solved)}` : `${r.filled}/${CELLS}`}`,
+        `${r.name} ${r.solved !== undefined ? `✓ ${formatTime(r.solved)}` : `${r.filled}/${CELLS}`}${r.gaveUp && r.solved === undefined ? " (gave up)" : ""}`,
       );
       chip.classList.toggle("leading", r.id === lead);
       chip.classList.toggle("offline", offline.has(r.id));
@@ -3127,6 +3134,7 @@ export function mountApp(
               name: nameOf(s, id) === "Your friend" ? "Friend" : nameOf(s, id),
               filled: p?.filled ?? 0,
               ...(p?.solved !== undefined ? { solved: p.solved } : {}),
+              ...(p?.gaveUp ? { gaveUp: true } : {}),
             };
           });
           const away = new Set(

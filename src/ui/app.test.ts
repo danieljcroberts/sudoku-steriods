@@ -2247,6 +2247,10 @@ describe("live play", () => {
         "You (gave up) 30/81",
         "Dan ✓ 0:05",
       ]);
+      await flush();
+      // The winner is told.
+      expect(statusOf(root)).toMatch(/gave up\./);
+      expect(leaders(root)[1]).toMatch(/\(gave up\)$/);
       // The clock has stopped and the board takes no more digits.
       vi.advanceTimersByTime(10_000);
       expect(f.getState().elapsed).toBe(8);

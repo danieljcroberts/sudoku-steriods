@@ -66,6 +66,12 @@ describe("live", () => {
     expect(
       parseClientMessage({ type: "progress", filled: 81, solved: 90 }),
     ).toEqual({ type: "progress", filled: 81, solved: 90 });
+    expect(
+      parseClientMessage({ type: "progress", filled: 30, gaveUp: true }),
+    ).toEqual({ type: "progress", filled: 30, gaveUp: true });
+    expect(
+      parseClientMessage({ type: "progress", filled: 30, gaveUp: "yes" }),
+    ).toBeNull();
     expect(parseClientMessage({ type: "cursor", cell: -1 })).toEqual({
       type: "cursor",
       cell: -1,

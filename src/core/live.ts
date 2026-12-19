@@ -77,6 +77,8 @@ export interface ProgressMessage {
   type: "progress";
   filled: number;
   solved?: number;
+  /** Optional: they stopped the race (old clients ignore it). */
+  gaveUp?: boolean;
 }
 
 /** Co-op: the new content of one cell. */
@@ -262,6 +264,10 @@ export function parseClientMessage(data: unknown): ClientMessage | null {
         if (!isInt(m.solved, 0, MAX_SECONDS)) return null;
         out.solved = m.solved;
       }
+      if (m.gaveUp !== undefined) {
+        if (typeof m.gaveUp !== "boolean") return null;
+        if (m.gaveUp) out.gaveUp = true;
+      }
       return out;
     }
     case "move":
@@ -429,6 +435,8 @@ export interface Racer {
   filled: number;
   /** Solve time in seconds, once they have finished. */
   solved?: number;
+  /** They gave up. */
+  gaveUp?: boolean;
 }
 
 /**
