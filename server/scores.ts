@@ -129,7 +129,15 @@ export class ScoreDay {
     return { t: nowMs, sig: await this.sign(nowMs) };
   }
 
-  async submit(raw: unknown, nowMs: number): Promise<SubmitOutcome> {
+  /**
+   * Checks and saves a solve. Banned ids (`mod`) are saved like anyone's
+   * (so unbanning brings them back) but never counted on the board.
+   */
+  async submit(
+    raw: unknown,
+    nowMs: number,
+    mod: ModerationData = NO_MODERATION,
+  ): Promise<SubmitOutcome> {
     const no = (error: string, status = 400): SubmitOutcome => ({
       ok: false,
       status,
@@ -173,7 +181,7 @@ export class ScoreDay {
       this.data.entries[sub.id] = { ...old, name: sub.name };
       changed = true;
     }
-    const board = this.ranked();
+    const board = this.ranked(mod);
     const at = board.findIndex(([id]) => id === sub.id);
     // Not on the shown board (a different puzzle): place it as if it were.
     const rank =
@@ -194,10 +202,21 @@ export class ScoreDay {
     return true;
   }
 
-  /** The puzzle most players posted (earliest first on a tie). */
-  private puzzle(): string | null {
+  /** Entries not left out by a ban. */
+  private counted(mod: ModerationData): [string, ScoreEntry][] {
+    const all = Object.entries(this.data.entries);
+    if (mod.banned.length === 0) return all;
+    const banned = new Set(mod.banned);
+    return all.filter(([id]) => !banned.has(id));
+  }
+
+  /**
+   * The puzzle most players posted (earliest first on a tie), not counting
+   * banned ids.
+   */
+  private puzzle(mod: ModerationData): string | null {
     const count = new Map<string, { n: number; at: number }>();
-    for (const e of Object.values(this.data.entries)) {
+    for (const [, e] of this.counted(mod)) {
       const c = count.get(e.puzzle);
       if (c) {
         c.n++;
@@ -215,20 +234,24 @@ export class ScoreDay {
     return best;
   }
 
-  /** Entries on the shown board, fastest first (earlier on a tie). */
-  private ranked(): [string, ScoreEntry][] {
-    const puzzle = this.puzzle();
-    return Object.entries(this.data.entries)
+  /**
+   * Entries on the shown board, fastest first (earlier on a tie), without
+   * banned ids.
+   */
+  private ranked(mod: ModerationData): [string, ScoreEntry][] {
+    const puzzle = this.puzzle(mod);
+    return this.counted(mod)
       .filter(([, e]) => e.puzzle === puzzle)
       .sort(([, a], [, b]) => faster(a, b));
   }
 
   /**
    * The top of the board and, if `id` is on it, that player's place. Names
-   * that `mod` hides or filters are shown as "Anonymous".
+   * that `mod` hides or filters are shown as "Anonymous"; ids it bans are
+   * left out (a banned player gets `you: null`).
    */
   board(id: string | null, mod: ModerationData = NO_MODERATION): OnlineBoard {
-    const board = this.ranked();
+    const board = this.ranked(mod);
     const at = id === null ? -1 : board.findIndex(([pid]) => pid === id);
     return {
       top: board.slice(0, ONLINE_TOP).map(([pid, e]) => ({
@@ -242,11 +265,13 @@ export class ScoreDay {
 
   /**
    * Every entry with its player id, fastest first, for the owner (GET
-   * /admin/scores/<day>): `shown` is false for entries of another puzzle,
-   * `name` is what was posted and `public` what the board shows.
+   * /admin/scores/<day>): `shown` is false for entries of another puzzle
+   * and for banned ids (`banned`), `name` is what was posted and `public`
+   * what the board shows.
    */
   entries(mod: ModerationData = NO_MODERATION): AdminEntry[] {
-    const puzzle = this.puzzle();
+    const puzzle = this.puzzle(mod);
+    const banned = new Set(mod.banned);
     return Object.entries(this.data.entries)
       .sort(([, a], [, b]) => faster(a, b))
       .map(([id, e]) => ({
@@ -255,7 +280,8 @@ export class ScoreDay {
         public: shownName(id, e.name, mod),
         seconds: e.seconds,
         at: e.at,
-        shown: e.puzzle === puzzle,
+        shown: e.puzzle === puzzle && !banned.has(id),
+        banned: banned.has(id),
       }));
   }
 }
@@ -268,4 +294,5 @@ export interface AdminEntry {
   seconds: number;
   at: number;
   shown: boolean;
+  banned: boolean;
 }

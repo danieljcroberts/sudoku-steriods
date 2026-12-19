@@ -44,7 +44,7 @@ interface Env {
   ROOMS: RoomNamespace;
   /** One ScoreBoard per day of the online daily leaderboard. */
   SCORES: RoomNamespace;
-  /** The one Moderation object: hidden ids and filter words for names. */
+  /** The one Moderation object: hidden names, filter words, banned ids. */
   MODERATION: RoomNamespace;
   /**
    * Secret for the /admin routes (`npx wrangler secret put ADMIN_TOKEN`, at
@@ -118,8 +118,9 @@ export default {
 /**
  * The owner's routes (see README.md), all needing
  * `Authorization: Bearer <ADMIN_TOKEN>`:
- * - GET  /admin/moderation          -> { hidden, words }
- * - POST /admin/moderation  { hide?, unhide?, words?, unwords? } -> same
+ * - GET  /admin/moderation          -> { hidden, words, banned }
+ * - POST /admin/moderation  { hide?, unhide?, words?, unwords?, ban?, unban? }
+ *                                    -> same
  * - GET  /admin/scores/<day>        -> every entry of that day, with ids
  */
 async function admin(request: Request, url: URL, env: Env): Promise<Response> {
@@ -147,7 +148,10 @@ async function admin(request: Request, url: URL, env: Env): Promise<Response> {
   return json({ error: "Not found" }, 404);
 }
 
-/** The name moderation lists (logic in moderation.ts), saved under "data". */
+/**
+ * The moderation lists (hidden names, filter words, banned ids; logic in
+ * moderation.ts), saved under "data".
+ */
 export class Moderation {
   private data: ModerationData = NO_MODERATION;
 
@@ -364,7 +368,7 @@ export class ScoreBoard {
     } catch {
       return json({ error: "Bad JSON" }, 400);
     }
-    const out = await scores.submit(raw, Date.now());
+    const out = await scores.submit(raw, Date.now(), await this.moderation());
     if (!out.ok) return json({ error: out.error }, out.status);
     if (out.changed) {
       const id = (raw as { id: string }).id;

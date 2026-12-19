@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { ModerationData } from "./moderation";
 import {
   EASY_PUZZLE,
   EASY_SOLUTION,
@@ -30,6 +31,7 @@ async function post(
   seconds: number,
   extra: Record<string, unknown> = {},
   playedMs = 30 * MIN,
+  mod?: ModerationData,
 ) {
   const ticket = await scores.ticket(T0);
   return scores.submit(
@@ -43,6 +45,7 @@ async function post(
       ...extra,
     },
     T0 + playedMs,
+    mod,
   );
 }
 
@@ -211,7 +214,7 @@ describe("ScoreDay", () => {
     await post(s, "aaaa1111", 300, { name: "B a d guy" });
     await post(s, "bbbb2222", 400, { name: "Rude" });
     await post(s, "cccc3333", 500, { name: "Dan" });
-    const mod = { hidden: ["bbbb2222"], words: ["bad"] };
+    const mod = { hidden: ["bbbb2222"], words: ["bad"], banned: [] };
     expect(s.board("bbbb2222", mod)).toEqual({
       top: [
         { name: "Anonymous", seconds: 300 },
@@ -231,7 +234,7 @@ describe("ScoreDay", () => {
     await post(s, "cccc3333", 100, { puzzle: hard, values: HARD_SOLUTION });
     await post(s, "aaaa1111", 300);
     await post(s, "bbbb2222", 400);
-    const list = s.entries({ hidden: ["aaaa1111"], words: [] });
+    const list = s.entries({ hidden: ["aaaa1111"], words: [], banned: [] });
     expect(
       list.map((e) => [e.id, e.name, e.public, e.seconds, e.shown]),
     ).toEqual([
@@ -239,6 +242,52 @@ describe("ScoreDay", () => {
       ["aaaa1111", "aaaa", "Anonymous", 300, true],
       ["bbbb2222", "bbbb", "bbbb", 400, true],
     ]);
+    const banned = s.entries({ hidden: [], words: [], banned: ["cccc3333"] });
+    expect(banned.map((e) => [e.id, e.shown, e.banned])).toEqual([
+      ["cccc3333", false, true],
+      ["aaaa1111", true, false],
+      ["bbbb2222", true, false],
+    ]);
+  });
+
+  it("leaves banned ids off the board, keeping their entries", async () => {
+    const s = day();
+    await post(s, "aaaa1111", 200, { name: "Cheat" });
+    await post(s, "bbbb2222", 300);
+    await post(s, "cccc3333", 400);
+    const mod = { hidden: [], words: [], banned: ["aaaa1111"] };
+    expect(s.board("bbbb2222", mod)).toEqual({
+      top: [
+        { name: "bbbb", seconds: 300 },
+        { name: "cccc", seconds: 400 },
+      ],
+      total: 2,
+      you: { rank: 1, seconds: 300 },
+    });
+    expect(s.board("aaaa1111", mod).you).toBeNull();
+    // A new post is ranked without them.
+    expect(await post(s, "dddd4444", 350, {}, 30 * MIN, mod)).toMatchObject({
+      result: { rank: 2, total: 3 },
+    });
+    // Unbanning brings the time back.
+    expect(s.board(null).top[0]).toEqual({ name: "Cheat", seconds: 200 });
+    expect(s.board(null).total).toBe(4);
+  });
+
+  it("doesn't let banned ids pick the shown puzzle", async () => {
+    const s = day();
+    const hard = HARD_PUZZLE.replace(/\./g, "0");
+    const fake = { puzzle: hard, values: HARD_SOLUTION };
+    await post(s, "aaaa1111", 100, fake);
+    await post(s, "bbbb2222", 100, fake);
+    await post(s, "cccc3333", 300);
+    const mod = { hidden: [], words: [], banned: ["aaaa1111", "bbbb2222"] };
+    expect(s.board(null).top[0]!.seconds).toBe(100);
+    expect(s.board(null, mod)).toEqual({
+      top: [{ name: "cccc", seconds: 300 }],
+      total: 1,
+      you: null,
+    });
   });
 });
 
