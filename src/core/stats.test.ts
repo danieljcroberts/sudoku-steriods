@@ -80,3 +80,26 @@ describe("solve stats", () => {
     ).toEqual({ hard: { solved: 2, total: 99 } });
   });
 });
+
+describe("technique counts", () => {
+  it("counts solves by hardest technique and keeps them through save/load", () => {
+    let s = recordStat({}, "hard", 60, "xWing");
+    s = recordStat(s, "hard", 70, "xWing");
+    s = recordStat(s, "hard", 80, "yWing");
+    s = recordStat(s, "hard", 90);
+    expect(s.hard?.solved).toBe(4);
+    expect(s.hard?.techniques).toEqual({ xWing: 2, yWing: 1 });
+    expect(deserializeStats(serializeStats(s))).toEqual(s);
+  });
+
+  it("drops bad technique entries when loading", () => {
+    const text = JSON.stringify({
+      easy: {
+        solved: 1,
+        total: 5,
+        techniques: { nope: 2, xWing: -1, yWing: 3 },
+      },
+    });
+    expect(deserializeStats(text)?.easy?.techniques).toEqual({ yWing: 3 });
+  });
+});

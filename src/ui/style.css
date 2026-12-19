@@ -764,6 +764,12 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+.technique-stats {
+  margin: 4px 0;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
 .daily-stats-title {
   margin: 4px 0;
   font-size: 0.85rem;

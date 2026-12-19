@@ -1,5 +1,6 @@
 import { type Difficulty, DIFFICULTIES } from "./generator";
 import type { Leaderboard } from "./leaderboard";
+import { TECHNIQUE_DIFFICULTY, type Technique } from "./rater";
 
 /** Running totals for one difficulty. */
 export interface LevelStats {
@@ -9,6 +10,8 @@ export interface LevelStats {
   total: number;
   /** Puzzles solved with hints. Not in `solved`/`total`, so averages stay honest. */
   hinted?: number;
+  /** Solves by the hardest technique they needed (unhinted solves only). */
+  techniques?: Partial<Record<Technique, number>>;
 }
 
 /** Solve count and total time per difficulty. Missing = never solved. */
@@ -27,14 +30,23 @@ export function recordStat(
   stats: SolveStats,
   difficulty: Difficulty,
   seconds: number,
+  technique?: Technique | null,
 ): SolveStats {
   if (!validTime(seconds)) return stats;
   const prev = stats[difficulty] ?? { solved: 0, total: 0 };
+  const techniques = technique
+    ? {
+        ...prev.techniques,
+        [technique]: (prev.techniques?.[technique] ?? 0) + 1,
+      }
+    : prev.techniques;
   return {
     ...stats,
     [difficulty]: {
+      ...prev,
       solved: prev.solved + 1,
       total: prev.total + Math.floor(seconds),
+      ...(techniques ? { techniques } : {}),
     },
   };
 }
@@ -96,13 +108,24 @@ export function deserializeStats(text: string | null): SolveStats | null {
   for (const d of DIFFICULTIES) {
     const raw = (data as Record<string, unknown>)[d];
     if (typeof raw !== "object" || raw === null) continue;
-    const { solved, total, hinted } = raw as Record<string, unknown>;
+    const { solved, total, hinted, techniques } = raw as Record<
+      string,
+      unknown
+    >;
+    const counts: Partial<Record<Technique, number>> = {};
+    if (typeof techniques === "object" && techniques !== null) {
+      for (const t of Object.keys(TECHNIQUE_DIFFICULTY) as Technique[]) {
+        const n = (techniques as Record<string, unknown>)[t];
+        if (validCount(n) && n > 0) counts[t] = n;
+      }
+    }
     const h = validCount(hinted) && hinted > 0 ? hinted : 0;
     if (validCount(solved) && validTime(total) && (solved > 0 || h > 0))
       stats[d] = {
         solved,
         total: Math.floor(total),
         ...(h > 0 ? { hinted: h } : {}),
+        ...(Object.keys(counts).length > 0 ? { techniques: counts } : {}),
       };
   }
   return stats;
