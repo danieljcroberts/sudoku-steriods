@@ -51,7 +51,8 @@ keytool -genkeypair -v -keystore release.jks -alias upload -keyalg RSA -keysize 
 ```
 
 Each build's `versionCode` is the workflow run number (always rising, as Play requires) and its
-`versionName` is `version` in `package.json`.
+`versionName` is `version` in `package.json`. Bump it with `npm run release -- patch|minor|major` (see Play
+Store step 4).
 
 ### Play Store (TWA)
 
@@ -86,8 +87,11 @@ meant for Google Play (same package ID as the Capacitor build, so publish only o
    (`keytool -list -v -keystore upload.jks -alias upload`) and, with Play App Signing, the
    app-signing key's (Play Console → Test and release → App integrity). Until the right one is
    there, the app shows a browser bar.
-4. **Version.** Bump `appVersionCode` (Play needs a higher one for every upload) and `appVersion`
-   (= `version` in `package.json`, a test checks) in `twa-manifest.json` for each release.
+4. **Version.** Before each Play upload, run `npm run release -- patch` (or `minor`, `major`, or
+   an exact `1.2.0`). It sets `version` in `package.json` (and the lockfile) and `appVersion` in
+   `twa-manifest.json` to the new name, and adds 1 to `appVersionCode` (Play needs a higher one
+   for every upload). Then run `./test.sh`, commit (`Release 1.2.0`), tag `v1.2.0` if you like,
+   and push: the next TWA/Android builds carry the new version name.
 
 Check: `curl https://sudoku-steriods.pages.dev/.well-known/assetlinks.json`, Google's
 [Statement List tester](https://developers.google.com/digital-asset-links/tools/generator), or on
