@@ -9,6 +9,8 @@ import {
 import {
   findHint,
   hintCells,
+  hintFocus,
+  hintLevels,
   hintText,
   TECHNIQUE_NAMES,
   techniqueNote,
@@ -136,6 +138,14 @@ describe("findHint", () => {
         expect(hintText(hint, 1)).toContain(
           `try ${last.digits[0]} in cell (row ${Math.floor(tried / 9) + 1}`,
         );
+        // Further presses step through the singles of the chain.
+        const chain = last.chain!;
+        expect(chain.length).toBeGreaterThan(0);
+        expect(hintLevels(hint)).toBe(2 + chain.length);
+        expect(hintFocus(hint, 3)).toBe(chain[0]!.cell);
+        expect(hintText(hint, 3)).toContain(`Step 1 of ${chain.length}:`);
+        expect(hintText(hint, 2 + chain.length)).toContain("Next it breaks");
+        expect(hintText(hint, 99)).toBe(hintText(hint, 2 + chain.length));
         expect(hintText(hint, 2)).toContain(
           `leave cell (row ${Math.floor(dead / 9) + 1}, column ${(dead % 9) + 1}) with no digit`,
         );
