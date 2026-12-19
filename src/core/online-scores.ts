@@ -12,11 +12,14 @@ import { isPlayerId } from "./live";
  * Routes on the live server's host (https instead of wss):
  * - POST /scores/<day>/ticket       -> Ticket (proof of when you started)
  * - POST /scores/<day>   Submission -> SubmitResult (or { error })
- * - GET  /scores/<day>?id=<id>      -> OnlineBoard
+ * - GET  /scores/<day>?id=<id>      -> OnlineBoard (also for the last
+ *                                       ONLINE_PAST_DAYS days)
  */
 
 /** Entries returned by GET /scores/<day>. */
 export const ONLINE_TOP = 50;
+/** How many days back the 🌐 tab's arrows go (the server serves these). */
+export const ONLINE_PAST_DAYS = 7;
 /** Name shown for players who didn't give one. */
 export const ANONYMOUS = "Anonymous";
 /** Longest time accepted (a day; a daily solve is posted that day or the next). */

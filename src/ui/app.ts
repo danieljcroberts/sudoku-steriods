@@ -70,6 +70,7 @@ import {
   deserializeOnline,
   type OnlineBoard,
   type OnlineSettings,
+  ONLINE_PAST_DAYS,
   ONLINE_TOP,
   onlineName,
   pruneTickets,
@@ -96,6 +97,7 @@ import {
   shareQuery,
 } from "../core/share";
 import {
+  addDays,
   type DailyResults,
   dailyDifficulty,
   dailyGame,
@@ -453,9 +455,12 @@ export function mountApp(
   let online = deserializeOnline(safeGet(storage, ONLINE_KEY));
   /** Days whose start ticket is being fetched. */
   const ticketRequests = new Set<string>();
-  /** Today's online board as last loaded (null: not loaded or failed). */
-  let onlineBoard: OnlineBoard | null = null;
+  /** Online boards as last loaded, by day. */
+  const onlineBoards = new Map<string, OnlineBoard>();
+  /** Loading state of the board being shown. */
   let onlineLoad: "idle" | "loading" | "failed" = "idle";
+  /** Days before today the 🌐 tab shows (0 = today, up to ONLINE_PAST_DAYS). */
+  let onlineBack = 0;
   /** Posting the pending solve right now. */
   let posting = false;
   /** What happened to the daily solve online, added to the solve message. */
@@ -536,6 +541,16 @@ export function mountApp(
     "online-privacy",
     "Your name and daily times are shown to everyone. Off until you turn it on.",
   );
+  const onlineNav = el("div", "online-nav");
+  const onlinePrev = el("button", "online-prev", "‹");
+  onlinePrev.type = "button";
+  onlinePrev.setAttribute("aria-label", "Previous day");
+  const onlineDayLabel = el("span", "online-day");
+  onlineDayLabel.setAttribute("aria-live", "polite");
+  const onlineNext = el("button", "online-next", "›");
+  onlineNext.type = "button";
+  onlineNext.setAttribute("aria-label", "Next day");
+  onlineNav.append(onlinePrev, onlineDayLabel, onlineNext);
   const onlineStatus = el("p", "online-status");
   const onlineList = el("ol", "leaderboard-list online-list");
   const onlineRefresh = el("button", "online-refresh", "Refresh");
@@ -544,6 +559,7 @@ export function mountApp(
     optInLabel,
     onlineNameLabel,
     onlinePrivacy,
+    onlineNav,
     onlineStatus,
     onlineList,
     onlineRefresh,
@@ -1026,7 +1042,7 @@ export function mountApp(
     const isOnline = tab === "online";
     onlineBox.hidden = !isOnline;
     boardTitle.textContent = isOnline
-      ? `Daily puzzle, ${shortDay(today())}: everyone's times`
+      ? `Daily puzzle, ${shortDay(onlineDay())}: everyone's times`
       : "Your solves";
     if (tab === "online") {
       boardStats.hidden = true;
@@ -1077,6 +1093,7 @@ export function mountApp(
     boardPanel.hidden = !open;
     boardButton.setAttribute("aria-expanded", String(open));
     if (open) {
+      onlineBack = 0;
       // A daily puzzle opens on the online board.
       showTab(
         tab ??
@@ -1180,14 +1197,31 @@ export function mountApp(
     render();
   }
 
+  /** The day the 🌐 tab shows. */
+  function onlineDay(): string {
+    return addDays(today(), -onlineBack);
+  }
+
   async function loadOnline(): Promise<void> {
     if (!scores) return;
+    const day = onlineDay();
     onlineLoad = "loading";
     renderOnline();
-    const board = await scores.board(today(), online.id);
-    if (board) onlineBoard = board;
+    const board = await scores.board(day, online.id);
+    if (board) onlineBoards.set(day, board);
+    // Moved to another day meanwhile: that day's load updates the view.
+    if (onlineDay() !== day) return;
     onlineLoad = board ? "idle" : "failed";
     renderOnline();
+  }
+
+  /** Step the 🌐 tab a day back (-1) or forward (+1). */
+  function stepOnlineDay(by: number): void {
+    const back = Math.min(ONLINE_PAST_DAYS, Math.max(0, onlineBack - by));
+    if (back === onlineBack) return;
+    onlineBack = back;
+    renderLeaderboard();
+    void loadOnline();
   }
 
   function setOnlineEnabled(on: boolean): void {
@@ -1222,7 +1256,18 @@ export function mountApp(
     optIn.checked = online.enabled;
     if (document.activeElement !== onlineNameInput)
       onlineNameInput.value = playerName;
-    const board = onlineBoard;
+    const day = onlineDay();
+    const past = onlineBack > 0;
+    const on = past ? ` on ${shortDay(day)}` : " today";
+    onlineDayLabel.textContent =
+      onlineBack === 0
+        ? "Today"
+        : onlineBack === 1
+          ? `Yesterday, ${shortDay(day)}`
+          : shortDay(day);
+    onlinePrev.disabled = onlineBack >= ONLINE_PAST_DAYS;
+    onlineNext.disabled = onlineBack === 0;
+    const board = onlineBoards.get(day) ?? null;
     const you = board?.you ?? null;
     const rows = (board?.top ?? []).map((r, i) =>
       onlineRow(i + 1, r.name, r.seconds, you?.rank === i + 1),
@@ -1239,10 +1284,12 @@ export function mountApp(
         : onlineLoad === "failed"
           ? "Couldn't reach the online board. Check your connection."
           : !board || board.total === 0
-            ? "No times yet today. Solve the daily puzzle to be the first!"
+            ? past
+              ? `No times${on}.`
+              : "No times yet today. Solve the daily puzzle to be the first!"
             : you
-              ? `You're #${you.rank} of ${board.total} today.`
-              : `${board.total} ${board.total === 1 ? "player" : "players"} today.${online.enabled ? "" : " Turn on posting to join them."}`;
+              ? `${past ? "You were" : "You're"} #${you.rank} of ${board.total}${on}.`
+              : `${board.total} ${board.total === 1 ? "player" : "players"}${on}.${online.enabled || past ? "" : " Turn on posting to join them."}`;
   }
 
   function renderCell(
@@ -2564,6 +2611,8 @@ export function mountApp(
     setName(onlineNameInput.value),
   );
   onlineRefresh.addEventListener("click", () => void loadOnline());
+  onlinePrev.addEventListener("click", () => stepOnlineDay(-1));
+  onlineNext.addEventListener("click", () => stepOnlineDay(1));
   themeSelect.addEventListener("change", () =>
     setTheme(parseTheme(themeSelect.value)),
   );

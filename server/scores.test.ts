@@ -7,6 +7,7 @@ import {
 } from "../src/core/fixtures";
 import {
   dayInRange,
+  dayViewable,
   MAX_TRIES,
   newKey,
   ScoreDay,
@@ -54,6 +55,17 @@ describe("dayInRange", () => {
     expect(dayInRange("2026-12-17", now)).toBe(true); // yesterday at UTC-12
     expect(dayInRange("2026-12-16", now)).toBe(false);
     expect(dayInRange("2026-12-21", now)).toBe(false);
+  });
+});
+
+describe("dayViewable", () => {
+  it("also accepts the last ONLINE_PAST_DAYS closed days, never the future", () => {
+    const now = Date.UTC(2026, 11, 19, 11);
+    expect(dayViewable("2026-12-20", now)).toBe(true); // UTC+14
+    expect(dayViewable("2026-12-19", now)).toBe(true);
+    expect(dayViewable("2026-12-10", now)).toBe(true); // 7 days before the 17th
+    expect(dayViewable("2026-12-09", now)).toBe(false);
+    expect(dayViewable("2026-12-21", now)).toBe(false);
   });
 });
 
