@@ -25,6 +25,7 @@ import {
   DAILY_KEY,
   HISTORY_KEY,
   LEADERBOARD_KEY,
+  STATS_KEY,
   LIVE_KEY,
   mountApp,
   NAME_KEY,
@@ -819,6 +820,50 @@ describe("app", () => {
       expect(rows()).toEqual(["#1 1:30 earlier"]);
       solve();
       expect(rows()).toEqual(["#1 1:30 earlier", "#2 2:00 19 Dec 2026"]);
+    });
+
+    const stats = () =>
+      [...root.querySelectorAll(".leaderboard-stat")].map((r) =>
+        [...r.children].map((c) => c.textContent).join(" "),
+      );
+
+    it("counts every solve and shows solved, average and best", () => {
+      button(".leaderboard-toggle").click();
+      expect(
+        root.querySelector<HTMLElement>(".leaderboard-stats")!.hidden,
+      ).toBe(true);
+      for (let i = 0; i < 12; i++) {
+        remount(100 + i * 10);
+        solve();
+      }
+      // 12 solves, only 10 fit on the board, but all count.
+      expect(app.getLeaderboard().easy).toHaveLength(10);
+      expect(app.getStats()).toEqual({ easy: { solved: 12, total: 1860 } });
+      expect(JSON.parse(storage.getItem(STATS_KEY)!)).toEqual({
+        easy: { solved: 12, total: 1860 },
+      });
+      button(".leaderboard-toggle").click();
+      expect(stats()).toEqual(["Solved 12", "Average 2:35", "Best 1:40"]);
+      tab("hard").click();
+      expect(
+        root.querySelector<HTMLElement>(".leaderboard-stats")!.hidden,
+      ).toBe(true);
+
+      app.destroy();
+      app = mountApp(root, { storage, nextSeed: () => 99 });
+      expect(app.getStats().easy).toEqual({ solved: 12, total: 1860 });
+    });
+
+    it("starts stats from the leaderboard when none are saved", () => {
+      storage.setItem(
+        LEADERBOARD_KEY,
+        JSON.stringify({ easy: [{ seconds: 60 }, { seconds: 120 }] }),
+      );
+      remount(30);
+      expect(app.getStats()).toEqual({ easy: { solved: 2, total: 180 } });
+      solve();
+      button(".leaderboard-toggle").click();
+      expect(stats()).toEqual(["Solved 3", "Average 1:10", "Best 0:30"]);
     });
 
     it("closes with Escape and ignores a corrupt save", () => {

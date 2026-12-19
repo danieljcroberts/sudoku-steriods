@@ -97,6 +97,14 @@ import {
   serializeDaily,
   weekday,
 } from "../core/daily";
+import {
+  averageTime,
+  deserializeStats,
+  recordStat,
+  serializeStats,
+  type SolveStats,
+  statsFromLeaderboard,
+} from "../core/stats";
 import { parseTheme, type Theme, THEME_LABELS, THEMES } from "../core/theme";
 import { LiveConnection, type SocketFactory } from "./live";
 import { LIVE_SERVER } from "./live-config";
@@ -107,6 +115,8 @@ export const STORAGE_KEY = "sudoku-steriods:game";
 export const BEST_TIMES_KEY = "sudoku-steriods:best";
 /** Top solve times per difficulty (see core/leaderboard.ts). */
 export const LEADERBOARD_KEY = "sudoku-steriods:leaderboard";
+/** Solve count and total time per difficulty (see core/stats.ts). */
+export const STATS_KEY = "sudoku-steriods:stats";
 /** Solve time of each daily puzzle by day (see core/daily.ts). */
 export const DAILY_KEY = "sudoku-steriods:daily";
 /** The chosen colour theme (see core/theme.ts). */
@@ -227,6 +237,7 @@ export interface AppHandle {
   getState(): GameState;
   getBestTimes(): BestTimes;
   getLeaderboard(): Leaderboard;
+  getStats(): SolveStats;
   select(i: number): void;
   input(value: number): void;
   undo(): void;
@@ -310,6 +321,10 @@ export function mountApp(
   let leaderboard =
     deserializeLeaderboard(safeGet(storage, LEADERBOARD_KEY)) ??
     leaderboardFromBestTimes(bestTimes);
+  // No stats saved yet: start from the solves on the leaderboard.
+  let stats =
+    deserializeStats(safeGet(storage, STATS_KEY)) ??
+    statsFromLeaderboard(leaderboard);
   let dailyResults = deserializeDaily(safeGet(storage, DAILY_KEY));
   /** The entry added by the solve just made, to highlight it in the panel. */
   let latest: { difficulty: Difficulty; rank: number } | null = null;
@@ -398,7 +413,7 @@ export function mountApp(
   const boardPanel = el("section", "leaderboard");
   boardPanel.setAttribute("aria-label", "Leaderboard");
   boardPanel.hidden = true;
-  const boardTitle = el("h2", "leaderboard-title", "Your fastest solves");
+  const boardTitle = el("h2", "leaderboard-title", "Your solves");
   const boardTabs = el("div", "leaderboard-tabs");
   boardTabs.setAttribute("role", "tablist");
   const tabButtons = new Map<Difficulty, HTMLButtonElement>();
@@ -410,6 +425,7 @@ export function mountApp(
     tabButtons.set(d, tab);
     boardTabs.append(tab);
   }
+  const boardStats = el("dl", "leaderboard-stats");
   const boardList = el("ol", "leaderboard-list");
   const boardEmpty = el(
     "p",
@@ -418,7 +434,14 @@ export function mountApp(
   );
   const closeBoard = el("button", "leaderboard-close", "Close");
   closeBoard.type = "button";
-  boardPanel.append(boardTitle, boardTabs, boardList, boardEmpty, closeBoard);
+  boardPanel.append(
+    boardTitle,
+    boardTabs,
+    boardStats,
+    boardList,
+    boardEmpty,
+    closeBoard,
+  );
 
   const sharePanel = el("section", "share");
   sharePanel.setAttribute("aria-label", "Share or enter a puzzle");
@@ -670,6 +693,14 @@ export function mountApp(
     }
   }
 
+  function saveStats(): void {
+    try {
+      storage?.setItem(STATS_KEY, serializeStats(stats));
+    } catch {
+      // As in save(): stats just won't persist.
+    }
+  }
+
   function saveLeaderboard(): void {
     try {
       storage?.setItem(LEADERBOARD_KEY, serializeLeaderboard(leaderboard));
@@ -793,6 +824,8 @@ export function mountApp(
       ...(custom ? { custom } : {}),
     });
     latest = added.rank === null ? null : { difficulty, rank: added.rank };
+    stats = recordStat(stats, difficulty, state.elapsed);
+    saveStats();
     if (added.rank !== null) {
       leaderboard = added.board;
       saveLeaderboard();
@@ -831,6 +864,20 @@ export function mountApp(
       tab.setAttribute("aria-selected", String(d === boardTab));
     }
     const entries = leaderboard[boardTab] ?? [];
+    const level = stats[boardTab];
+    const average = averageTime(level);
+    const best = bestTimes[boardTab] ?? entries[0]?.seconds;
+    const stat = (label: string, value: string) => {
+      const item = el("div", "leaderboard-stat");
+      item.append(el("dt", "", label), el("dd", "", value));
+      return item;
+    };
+    boardStats.replaceChildren(
+      stat("Solved", String(level?.solved ?? 0)),
+      stat("Average", average === null ? "–" : formatTime(average)),
+      stat("Best", best === undefined ? "–" : formatTime(best)),
+    );
+    boardStats.hidden = !level && best === undefined;
     boardList.replaceChildren(
       ...entries.map((entry, i) => {
         const row = el("li", "leaderboard-entry");
@@ -2059,6 +2106,7 @@ export function mountApp(
     getState: () => state,
     getBestTimes: () => bestTimes,
     getLeaderboard: () => leaderboard,
+    getStats: () => stats,
     select,
     input,
     undo,
