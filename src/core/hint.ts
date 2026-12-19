@@ -43,6 +43,8 @@ export const TECHNIQUE_NAMES: Record<Technique, string> = {
   xyzWing: "XYZ-wing",
   simpleColouring: "simple colouring",
   xChain: "X-chain",
+  xyChain: "XY-chain",
+  forcingChain: "forcing chain",
 };
 
 /**
@@ -146,6 +148,10 @@ function where(s: StepInfo): string {
       return `${name} on ${s.digits[0]}`;
     case "xChain":
       return `an ${name} on ${s.digits[0]}`;
+    case "xyChain":
+      return `an ${name} on ${s.digits[0]}`;
+    case "forcingChain":
+      return `a ${name}: try ${s.digits[0]} in ${cellName(s.cells[0]!)}`;
     default:
       return `a ${name} in ${unitName(s.units[0]!)}`;
   }
@@ -173,6 +179,16 @@ function explain(s: StepInfo): string {
       return `Simple colouring: the dashed cells are linked in pairs that are the only two places for ${ds} in a row, column or box. Colour them alternately: one colour is all ${ds}s, the other has none. A cell that sees both colours can't be ${ds}, and a colour with two cells in one row, column or box can't be the ${ds}s.`;
     case "xChain":
       return `X-chain: along the dashed cells, ${ds} alternates between "must be here" and "can't be here", so it is at one end of the chain or the other. No cell that sees both ends can be ${ds}.`;
+    case "xyChain":
+      return `XY-chain: each dashed cell has two options and sees the next one along the chain, from ${cellName(s.cells[0]!)} to ${cellName(s.cells.at(-1)!)}. If the first isn't ${ds}, each cell forces the next and the last one is ${ds}. So one of those two ends is ${ds}, and no cell that sees both can be ${ds}.`;
+    case "forcingChain": {
+      const [d, missing] = s.digits;
+      const end =
+        s.units.length > 0
+          ? `no place for ${missing} in ${unitName(s.units[0]!)}`
+          : `${cellName(s.cells[1]!)} with no digit at all`;
+      return `Forcing chain: if ${cellName(s.cells[0]!)} were ${d}, the singles that follow would leave ${end}. So it can't be ${d}.`;
+    }
     default:
       return "";
   }

@@ -4,6 +4,7 @@ import {
   EASY_PUZZLE,
   EASY_SOLUTION,
   EXPERT_NEEDS,
+  EXTREME_NEEDS,
   HARD_PUZZLE,
   HARD_SOLUTION,
 } from "./fixtures";
@@ -165,6 +166,28 @@ describe("nextPlacement", () => {
       if (TECHNIQUE_DIFFICULTY[technique] !== "easy") {
         expect(seen.has(technique)).toBe(true);
       }
+    });
+  }
+
+  for (const [technique, line] of Object.entries(EXTREME_NEEDS)) {
+    it(`walks an extreme puzzle to the solution with a ${technique}`, () => {
+      const [puzzle, solution] = line.split(" ") as [string, string];
+      let grid = parseGrid(puzzle);
+      // The rater (and so the generator) doesn't use the hint-only chains.
+      expect(ratePuzzle(grid).solved).toBe(false);
+      expect(rateDifficulty(grid)).toBe("extreme");
+      const seen = new Set<Technique>();
+      for (;;) {
+        const next = nextPlacement(grid);
+        if (!next) break;
+        const { cell, digit } = next.step.place;
+        expect(digit).toBe(Number(solution[cell]));
+        for (const s of next.before) seen.add(s.technique);
+        grid = [...grid];
+        grid[cell] = digit;
+      }
+      expect(serializeGrid(grid)).toBe(solution);
+      expect(seen.has(technique as Technique)).toBe(true);
     });
   }
 

@@ -26,6 +26,17 @@ export const EXPERT_NEEDS = {
     ".83..5...4..89....2..3..6.....2....6..9.3...1...1..27..........1......29..4.5.3.. 783625194456891732291374685317248956629537841548169273972413568135786429864952317",
 } as const;
 
+/**
+ * Generated extreme puzzles (beyond the rater) that hints walk through with
+ * the hint-only technique named, without guessing. Format: "puzzle solution".
+ */
+export const EXTREME_NEEDS = {
+  xyChain:
+    "27....6..6..2148.............51.82.....6...4.3...5.1...1......586..7..21......38. 271895634639214857584763912795148263128637549346952178412386795863579421957421386",
+  forcingChain:
+    ".......7.594.........6...82.374..........1..6.8..9..4..............13..984.97..23 268139574594728631173654982937465218452381796681297345319542867726813459845976123",
+} as const;
+
 /** A game on EASY_PUZZLE with no moves made. */
 export function knownGame(): GameState {
   const givens = parseGrid(EASY_PUZZLE);

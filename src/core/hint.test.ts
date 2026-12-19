@@ -1,11 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { parseGrid } from "./board";
+import { parseGrid, PEERS } from "./board";
 import {
   EASY_PUZZLE,
   EASY_SOLUTION,
   EXPERT_NEEDS,
-  HARD_PUZZLE,
-  HARD_SOLUTION,
+  EXTREME_NEEDS,
 } from "./fixtures";
 import {
   findHint,
@@ -67,9 +66,16 @@ describe("findHint", () => {
     expect(hintCells(hint).pattern).toEqual(last.cells);
   });
 
-  for (const technique of ["xyzWing", "simpleColouring", "xChain"] as const) {
+  const NEEDS = { ...EXPERT_NEEDS, ...EXTREME_NEEDS };
+  for (const technique of [
+    "xyzWing",
+    "simpleColouring",
+    "xChain",
+    "xyChain",
+    "forcingChain",
+  ] as const) {
     it(`names and explains a ${technique}`, () => {
-      const [puzzle, solution] = EXPERT_NEEDS[technique].split(" ") as [
+      const [puzzle, solution] = NEEDS[technique].split(" ") as [
         string,
         string,
       ];
@@ -84,6 +90,25 @@ describe("findHint", () => {
       if (technique === "xyzWing") {
         // The pivot comes first and has three candidates.
         expect(count(candidatesOf(grid)[last.cells[0]!]!)).toBe(3);
+      } else if (technique === "forcingChain") {
+        // The tried cell, then where it ran out of digits; tried wrongly.
+        const [tried, dead] = last.cells as [number, number];
+        expect(last.digits[0]).not.toBe(Number(solution[tried]));
+        expect(hintText(hint, 1)).toContain(
+          `try ${last.digits[0]} in cell (row ${Math.floor(tried / 9) + 1}`,
+        );
+        expect(hintText(hint, 2)).toContain(
+          `leave cell (row ${Math.floor(dead / 9) + 1}, column ${(dead % 9) + 1}) with no digit`,
+        );
+      } else if (technique === "xyChain") {
+        // In chain order: every cell sees the next.
+        const [first, end] = [last.cells[0]!, last.cells.at(-1)!];
+        expect(hintText(hint, 2)).toContain(
+          `from cell (row ${Math.floor(first / 9) + 1}, column ${(first % 9) + 1}) to cell (row ${Math.floor(end / 9) + 1}`,
+        );
+        last.cells.slice(1).forEach((c, k) => {
+          expect(PEERS[last.cells[k]!]).toContain(c);
+        });
       } else {
         expect(last.cells.length).toBeGreaterThanOrEqual(3);
       }
@@ -100,11 +125,40 @@ describe("findHint", () => {
     );
   });
 
+  it("explains a forcing chain that leaves a digit no place", () => {
+    const step = {
+      technique: "forcingChain" as const,
+      cells: [3],
+      digits: [4, 7],
+      units: [11],
+      covers: [],
+    };
+    const hint = {
+      kind: "step" as const,
+      cell: 3,
+      digit: 2,
+      step: {
+        ...step,
+        technique: "nakedSingle" as const,
+        place: { cell: 3, digit: 2 },
+      },
+      before: [step],
+    };
+    expect(hintText(hint, 1)).toBe(
+      "Look for a forcing chain: try 4 in cell (row 1, column 4) (dashed cells). That leads to a naked single.",
+    );
+    expect(hintText(hint, 2)).toBe(
+      "Forcing chain: if cell (row 1, column 4) were 4, the singles that follow would leave no place for 7 in column 3. So it can't be 4. 2 goes in the highlighted cell: it's the only digit left for that cell.",
+    );
+  });
+
   it("falls back to the cell with the fewest options when logic is stuck", () => {
-    const hint = findHint(parseGrid(HARD_PUZZLE), parseGrid(HARD_SOLUTION))!;
+    // An empty board has many solutions, so no logic can pick a digit.
+    const empty = new Array<number>(81).fill(0);
+    const hint = findHint(empty, parseGrid(EASY_SOLUTION))!;
     expect(hint.kind).toBe("guess");
     if (hint.kind !== "guess") return;
-    expect(hint.digit).toBe(Number(HARD_SOLUTION[hint.cell]));
+    expect(hint.digit).toBe(Number(EASY_SOLUTION[hint.cell]));
     expect(hint.options).toContain(hint.digit);
     expect(hintText(hint, 1)).toContain(hint.options.join(", "));
     expect(hintText(hint, 2)).toBe(`The highlighted cell is ${hint.digit}.`);
