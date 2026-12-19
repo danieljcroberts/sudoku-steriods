@@ -165,6 +165,8 @@ interface LiveSession {
   id: string;
   conn: LiveConnection;
   connected: boolean;
+  /** Was connected before: a drop shows "Reconnecting…" rather than "Connecting…". */
+  wasConnected: boolean;
   /** True once the board on screen is the room's game. */
   started: boolean;
   setup: RelayedMessage | null;
@@ -1651,10 +1653,12 @@ export function mountApp(
         onStatus: (up) => {
           if (session !== s) return;
           s.connected = up;
+          if (up) s.wasConnected = true;
           render();
         },
       }),
       connected: false,
+      wasConnected: false,
       started,
       setup: null,
       roomBoard: null,
@@ -2081,6 +2085,7 @@ export function mountApp(
       );
       chip.classList.toggle("leading", r.id === lead);
       chip.classList.toggle("offline", offline.has(r.id));
+      if (offline.has(r.id)) chip.title = `${r.name} is offline`;
       return chip;
     });
   }
@@ -2118,17 +2123,36 @@ export function mountApp(
           parts.push(...racerChips([me, ...rest], away));
         }
       } else {
-        const here = others(s)
-          .filter((id) => s.online.has(id))
-          .map((id) => s.names.get(id) || "your friend");
-        note(
-          here.length
-            ? `Co-op with ${here.join(", ")} · ${filledCount(state)}/${CELLS}`
-            : `Room ${s.room}: waiting for a friend…`,
-        );
+        // Partners who were here but dropped stay listed, marked offline,
+        // so it's clear why their moves stopped arriving.
+        const partners = others(s);
+        const here = partners.filter((id) => s.online.has(id));
+        if (here.length || partners.some((id) => s.names.has(id))) {
+          const names = partners
+            .filter((id) => s.online.has(id) || s.names.has(id))
+            .map(
+              (id) =>
+                (s.names.get(id) || "your friend") +
+                (s.online.has(id) ? "" : " (offline)"),
+            );
+          note(
+            `Co-op with ${names.join(", ")} · ${filledCount(state)}/${CELLS}`,
+          );
+        } else {
+          note(`Room ${s.room}: waiting for a friend…`);
+        }
       }
-      if (!s.connected)
-        parts.push(el("span", "leaders-offline", "Connecting…"));
+      if (!s.connected) {
+        const again = s.wasConnected;
+        const status = el(
+          "span",
+          `leaders-offline live-status ${again ? "reconnecting" : "connecting"}`,
+          again ? "Reconnecting…" : "Connecting…",
+        );
+        if (again)
+          status.title = "Your moves will be sent when the connection is back";
+        parts.push(status);
+      }
     } else if (state.challenge?.filled !== undefined && !isComplete(state)) {
       const c = state.challenge;
       parts.push(
