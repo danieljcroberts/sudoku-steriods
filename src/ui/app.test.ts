@@ -2808,9 +2808,6 @@ describe("online daily leaderboard", () => {
     mount();
     app.openBoard("online");
     const cells = [...root.querySelectorAll(".cal-day.solved")];
-    expect(cells.map((c) => c.textContent)).toEqual(
-      ["181:15"].slice(0, 0).concat(cells.map((c) => c.textContent!)),
-    );
     expect(
       cells.map((c) => c.querySelector(".cal-time")!.textContent),
     ).toContain("5:00");
