@@ -66,6 +66,13 @@ function padButton(v: number): HTMLButtonElement {
 function key(k: string, init: KeyboardEventInit = {}): void {
   document.dispatchEvent(new KeyboardEvent("keydown", { key: k, ...init }));
 }
+const PAIR_PUZZLE =
+  ".569.....1...236.823.....9.....6..3.....31..4...5....99....5.8..4........27.46... 856917243179423658234658197482769531795231864613584729961375482548192376327846915";
+function bits(m: number): number {
+  let n = 0;
+  for (; m; m &= m - 1) n++;
+  return n;
+}
 function button(selector: string): HTMLButtonElement {
   return root.querySelector<HTMLButtonElement>(selector)!;
 }
@@ -159,6 +166,54 @@ describe("app", () => {
     expect(root.querySelector(".hint-target")).toBeNull();
     expect(root.querySelector(".hint-area")).toBeNull();
     expect(status()).toBe("");
+  });
+
+  it("applies a hint's eliminations to the notes", () => {
+    app.destroy();
+    const [p, sol] = PAIR_PUZZLE.split(" ") as [string, string];
+    const givens = parseGrid(p);
+    storage.setItem(
+      STORAGE_KEY,
+      serializeGame({
+        ...knownGame(),
+        givens,
+        values: [...givens],
+        solution: parseGrid(sol),
+        difficulty: "medium",
+      }),
+    );
+    app = mountApp(root, { storage, nextSeed: () => 99 });
+    const apply = button(".hint-apply");
+    expect(apply.hidden).toBe(true);
+    button(".fill-notes").click();
+    // Press hint until it needs an elimination, filling singles as we go.
+    for (let n = 0; n < 60 && apply.hidden; n++) {
+      button(".hint").click();
+      if (!apply.hidden) break;
+      button(".hint").click();
+      const t = Number(
+        root.querySelector<HTMLElement>(".hint-target")!.dataset.index,
+      );
+      padButton(Number(sol[t])).click();
+      button(".fill-notes").click();
+    }
+    expect(apply.hidden).toBe(false);
+    const notes = () => app.getState().notes.reduce((a, m) => a + bits(m), 0);
+    const hintsBefore = app.getState().hints;
+    const before = notes();
+    apply.click();
+    expect(notes()).toBeLessThan(before);
+    expect(app.getState().hints).toBe(hintsBefore); // not a new hint
+    expect(root.querySelector(".status")!.textContent).toMatch(
+      /Removed \d+ note/,
+    );
+    // Applying again changes nothing; undo brings the notes back.
+    apply.click();
+    expect(root.querySelector(".status")!.textContent).toMatch(/already match/);
+    button(".undo").click();
+    expect(notes()).toBe(before);
+    // Another digit hides the hint and the button.
+    cell(80).click();
   });
 
   it("hints at a wrong digit first", () => {

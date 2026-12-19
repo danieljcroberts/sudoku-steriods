@@ -1100,3 +1100,11 @@ body {
   text-align: center;
   font-weight: 600;
 }
+
+.actions .hint-apply {
+  grid-column: 1 / -1;
+}
+
+.actions .hint-apply[hidden] {
+  display: none;
+}
