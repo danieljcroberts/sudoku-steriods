@@ -172,6 +172,9 @@ export const STATS_KEY = "sudoku-steriods:stats";
 export const DAILY_KEY = "sudoku-steriods:daily";
 /** The chosen colour theme (see core/theme.ts). */
 export const THEME_KEY = "sudoku-steriods:theme";
+/** How long the notes a Fill removed stay visible, faded. */
+const GONE_NOTES_MS = 2000;
+
 /** What the ✎ Fill button does (see FillMode in core/game.ts). */
 export const FILL_KEY = "sudoku-steriods:fill";
 /** The player's name for challenge links (optional). */
@@ -1519,18 +1522,20 @@ export function mountApp(
       return;
     }
     const noted = notesOf(state, i);
-    if (noted.length === 0) {
+    const ghost = (goneNotes?.[i] ?? 0) & ~(state.notes[i] ?? 0);
+    if (noted.length === 0 && ghost === 0) {
       cell.textContent = "";
       return;
     }
     const box = el("span", "notes");
     for (let d = 1; d <= 9; d++) {
       const has = noted.includes(d);
+      const gone = !has && (ghost & (1 << d)) !== 0;
       box.append(
         el(
           "span",
-          has && d === highlight ? "match" : undefined,
-          has ? String(d) : "",
+          has && d === highlight ? "match" : gone ? "gone" : undefined,
+          has || gone ? String(d) : "",
         ),
       );
     }
@@ -1792,6 +1797,20 @@ export function mountApp(
     render();
   }
 
+  /** UI-only: notes the last "With eliminations" fill took out, shown faded for a moment. */
+  let goneNotes: number[] | null = null;
+  let goneTimer: ReturnType<typeof setTimeout> | undefined;
+  function showGoneNotes(masks: number[] | null): void {
+    clearTimeout(goneTimer);
+    goneNotes = masks;
+    if (masks) {
+      goneTimer = setTimeout(() => {
+        goneNotes = null;
+        render();
+      }, GONE_NOTES_MS);
+    }
+  }
+
   /** Note every empty cell's candidates, as one undoable move. */
   function fillAllNotes(): void {
     if (finished() || generating || paused) return;
@@ -1814,7 +1833,11 @@ export function mountApp(
       return;
     }
     const removed = notesRemoved(state, next);
+    const all = fillMode === "eliminations" ? fillNotes(state, false) : null;
     commit(next);
+    showGoneNotes(
+      all ? all.notes.map((m, i) => m & ~(next.notes[i] ?? 0)) : null,
+    );
     message =
       fillMode === "clean"
         ? `✎ Removed ${removed} wrong note${removed === 1 ? "" : "s"}. Undo puts them back.`
