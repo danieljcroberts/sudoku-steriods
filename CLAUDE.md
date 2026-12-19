@@ -73,7 +73,7 @@ src/main.ts entry point (mounts the app with window.localStorage)
 - Pause: the ⏸ button next to the timer (or P) sets the UI-only `paused` flag (not saved): the clock stops, `.app.paused` blurs the grid and hides its digits, and a "Paused / ▶ Resume" cover sits over it (`.board` wraps grid + cover). Input, selecting, undo/redo, hint and fill do nothing while paused. Pause isn't offered when solved, while generating or in a live room (`canPause`); starting a game unpauses.
 - Keep dependencies minimal (dev-only so far: vite, typescript, vitest, jsdom, prettier). Commit `package-lock.json`.
 - Vitest runs with `maxWorkers: 2` and `testTimeout: 30s` (`vite.config.ts`) because the factory runner is a small, heavily shared box. Without them, CPU starvation made trivial tests time out at random.
-- TypeScript is v7 (the native compiler). `tsc --noEmit` is the type check, and Vite/Vitest do the transpiling.
+- TypeScript is v7 (the native compiler). `tsc --noEmit` is the type check, and Vite/Vitest do the transpiling. There is no `@types/node`, so tests read repo files with Vite `?raw` imports, not `node:fs` (CSS needs adding to `test.css.include` in `vite.config.ts`, or Vitest returns "").
 
 ## Generating off the main thread
 
