@@ -19,6 +19,7 @@ import {
 } from "../core/game";
 import type { SocketLike } from "./live";
 import { Room } from "../../server/room";
+import { nextRoomCode } from "../core/live";
 import {
   type AppHandle,
   BEST_TIMES_KEY,
@@ -1500,11 +1501,11 @@ describe("live play", () => {
     return () => (x = (x * 9301 + 49297) % 233280) / 233280;
   }
 
-  function mountHost(url = BASE): void {
+  function mountHost(url = BASE, nextSeed = () => 1): void {
     app.destroy();
     app = mountApp(root, {
       storage,
-      nextSeed: () => 1,
+      nextSeed,
       url,
       liveServer: "wss://live.test",
       createSocket: server.connect,
@@ -1625,6 +1626,80 @@ describe("live play", () => {
     solveAll(f);
     await flush();
     expect(statusOf(friendRoot)).toMatch(/Dan won the race in 0:00\./);
+  });
+
+  const rematchButton = (r: HTMLElement) =>
+    r.querySelector<HTMLButtonElement>(".live-rematch")!;
+
+  /** Dan hosts a race (seeds 1, 2, ...), Sam joins it. */
+  async function startRace(): Promise<{ f: AppHandle; code: string }> {
+    let seed = 1;
+    mountHost(BASE, () => seed++);
+    app.setName("Dan");
+    app.startRoom("race");
+    const code = app.getRoom()!.code;
+    await flush();
+    friendStorage.setItem(NAME_KEY, "Sam");
+    const f = mountFriend(`${BASE}?room=${code}`);
+    await flush();
+    return { f, code };
+  }
+
+  it("rematches in the next room without swapping codes", async () => {
+    const { f, code } = await startRace();
+    expect(rematchButton(root).hidden).toBe(true);
+    solveAll(app);
+    await flush();
+    // Once someone has finished, both can ask for a rematch.
+    expect(rematchButton(root).hidden).toBe(false);
+    expect(rematchButton(root).textContent).toBe("Rematch");
+    expect(rematchButton(friendRoot).hidden).toBe(false);
+    const first = app.getState().givens;
+
+    rematchButton(root).click();
+    await flush();
+    const next = nextRoomCode(code);
+    expect(app.getRoom()).toEqual({ code: next, mode: "race" });
+    expect(app.getState().givens).not.toEqual(first);
+    expect(app.getState().difficulty).toBe("easy");
+    expect(statusOf(root)).toMatch(
+      /Rematch! The race starts when your friend joins/,
+    );
+    expect(rematchButton(root).hidden).toBe(true);
+    // Sam, still in the old room, hears about it...
+    expect(statusOf(friendRoot)).toMatch(/Dan wants a rematch/);
+    expect(rematchButton(friendRoot).textContent).toBe("Join rematch");
+    // ...without counting as a player in the new room.
+    expect(leaders(root)).toEqual([
+      `Room ${next}: waiting for a friend to join…`,
+    ]);
+
+    rematchButton(friendRoot).click();
+    await flush();
+    expect(f.getRoom()).toEqual({ code: next, mode: "race" });
+    expect(f.getState().givens).toEqual(app.getState().givens);
+    expect(statusOf(friendRoot)).toMatch(/race is on against Dan/);
+    expect(statusOf(root)).toMatch(/Sam joined\. Go!/);
+    expect(leaders(root).map((t) => t!.split(" ")[0])).toEqual(["You", "Sam"]);
+    expect(JSON.parse(storage.getItem(LIVE_KEY)!).room).toBe(next);
+  });
+
+  it("ends up in one rematch when both ask at once", async () => {
+    const { f } = await startRace();
+    solveAll(app);
+    solveAll(f);
+    await flush();
+    app.rematch();
+    f.rematch();
+    await flush();
+    await flush();
+    expect(f.getRoom()!.code).toBe(app.getRoom()!.code);
+    expect(f.getState().givens).toEqual(app.getState().givens);
+    expect(leaders(root).map((t) => t!.split(" ")[0])).toEqual(["You", "Sam"]);
+    expect(leaders(friendRoot).map((t) => t!.split(" ")[0])).toEqual([
+      "You",
+      "Dan",
+    ]);
   });
 
   it("plays co-op live on one board, with partner cursors and own undo", async () => {

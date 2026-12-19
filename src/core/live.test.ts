@@ -11,6 +11,7 @@ import {
   leaderOf,
   newPlayerId,
   newRoomCode,
+  nextRoomCode,
   parseClientMessage,
   parseRoomCode,
   parseServerMessage,
@@ -34,6 +35,21 @@ describe("live", () => {
     expect(parseRoomCode("KXQ")).toBeNull();
     expect(parseRoomCode("KXQO")).toBeNull(); // no O in codes
     expect(newPlayerId(counter())).toMatch(/^[a-z0-9]{8}$/);
+  });
+
+  it("works out the same rematch room from the old code", () => {
+    const seen = new Set<string>();
+    let code = "KXQB";
+    for (let i = 0; i < 50; i++) {
+      const next = nextRoomCode(code);
+      expect(parseRoomCode(next)).toBe(next);
+      expect(next).not.toBe(code);
+      expect(nextRoomCode(code)).toBe(next); // the same for everyone
+      seen.add(next);
+      code = next;
+    }
+    // A chain of rematches doesn't fall into a short loop.
+    expect(seen.size).toBeGreaterThan(45);
   });
 
   it("accepts valid client messages and drops extra fields", () => {

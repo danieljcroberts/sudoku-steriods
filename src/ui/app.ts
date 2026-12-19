@@ -57,6 +57,7 @@ import {
   type MoveMessage,
   newPlayerId,
   newRoomCode,
+  nextRoomCode,
   parseRoomCode,
   type Racer,
   type RelayedMessage,
@@ -178,6 +179,15 @@ interface LiveSession {
   cursors: Map<string, number>;
   /** Race or co-op result, shown with the solve message. */
   result: string;
+  /**
+   * Opened by Rematch: join the race already in this room at once, or else
+   * host a new puzzle of this difficulty (`hosting` once that has begun).
+   */
+  rematch: { difficulty: Difficulty; hosting: boolean } | null;
+  /** After a race: a quiet connection to the rematch room, to see a friend there. */
+  peek: LiveConnection | null;
+  /** Someone is waiting in the rematch room (their name, if known). */
+  rematchBy: string | null;
 }
 
 export interface AppOptions {
@@ -299,6 +309,12 @@ export interface AppHandle {
   leaveRoom(): void;
   /** The live room this player is in, if any. */
   getRoom(): { code: string; mode: LiveMode | null } | null;
+  /**
+   * After a live race: race again in the next room (worked out from this
+   * room's code, so nobody swaps codes). Joins a friend who is already
+   * there, or hosts a new puzzle of the same difficulty.
+   */
+  rematch(): void;
   /** Link that invites a friend into the current live room ("" if none). */
   roomLink(): string;
   /** Show the "Update ready" bar: a new version is waiting for a reload. */
@@ -623,9 +639,11 @@ export function mountApp(
   const leaders = el("div", "leaders");
   leaders.setAttribute("aria-live", "polite");
   const leadersText = el("span", "leaders-text");
+  const rematchButton = el("button", "live-rematch", "Rematch");
+  rematchButton.type = "button";
   const leaveButton = el("button", "live-leave", "Leave");
   leaveButton.type = "button";
-  leaders.append(leadersText, leaveButton);
+  leaders.append(leadersText, rematchButton, leaveButton);
 
   const grid = el("div", "grid");
   grid.setAttribute("role", "grid");
@@ -1646,6 +1664,9 @@ export function mountApp(
       online: new Set(),
       cursors: new Map(),
       result: "",
+      rematch: null,
+      peek: null,
+      rematchBy: null,
     };
     return s;
   }
@@ -1677,15 +1698,94 @@ export function mountApp(
     });
   }
 
-  /** A race whose host is still waiting for someone to join. */
+  /** A race whose host is still waiting for someone to join (or a rematch being set up). */
   function raceWaiting(): boolean {
+    const s = session;
+    if (s === null) return false;
+    if (s.rematch && !s.started) return true;
     return (
-      session !== null &&
-      session.started &&
-      session.mode === "race" &&
-      others(session).length === 0 &&
+      s.started &&
+      s.mode === "race" &&
+      others(s).length === 0 &&
       !isComplete(state)
     );
+  }
+
+  /** A live race someone has finished: time for a rematch. */
+  function raceOver(s: LiveSession): boolean {
+    return (
+      s.started &&
+      s.mode === "race" &&
+      (isComplete(state) ||
+        [...s.progress.values()].some((p) => p.solved !== undefined))
+    );
+  }
+
+  /**
+   * After a race, listen in on the rematch room (sending nothing, so nobody
+   * there counts us as a player) to tell this player when a friend is waiting.
+   */
+  function watchRematch(s: LiveSession): void {
+    if (s.peek || session !== s || !raceOver(s)) return;
+    const names = new Map<string, string>();
+    let host: string | null = null;
+    const update = (m: RelayedMessage) => {
+      if (m.type === "hello") names.set(m.from, m.name);
+      if (m.type === "setup" && m.mode === "race" && host === null)
+        host = m.from;
+      if (host === null || (m.from !== host && m.type !== "setup")) return;
+      const name = names.get(host) || "";
+      if (s.rematchBy === name) return;
+      s.rematchBy = name;
+      message = `${name || "Your friend"} wants a rematch.`;
+    };
+    s.peek = new LiveConnection({
+      server: liveServer,
+      room: nextRoomCode(s.room),
+      id: newPlayerId(random),
+      ...(options.createSocket ? { createSocket: options.createSocket } : {}),
+      onMessage: (m) => {
+        if (session !== s) return;
+        if (m.type === "welcome") m.log.forEach(update);
+        else if (m.type !== "joined" && m.type !== "left") update(m);
+        render();
+      },
+      onStatus: () => {},
+    });
+  }
+
+  function rematch(): void {
+    const s = session;
+    if (!liveEnabled || !s || !raceOver(s)) return;
+    const difficulty = state.difficulty;
+    leaveRoom();
+    const r = openSession(nextRoomCode(s.room), "race", false);
+    r.rematch = { difficulty, hosting: false };
+    session = r;
+    message = "Starting a rematch…";
+    render();
+  }
+
+  /** Rematch: nobody is in the new room yet, so make a puzzle and open it. */
+  function hostRematch(s: LiveSession): void {
+    const difficulty = s.rematch!.difficulty;
+    s.rematch!.hosting = true;
+    launch({
+      question: "",
+      keepRoom: true,
+      start: () => freshGame(difficulty),
+      then: () => {
+        if (session !== s || s.started) return;
+        s.started = true;
+        s.conn.send(setupMessage("race", state));
+        sendHello(s);
+        sendProgress(s);
+        saveLive();
+        coopMode = "race";
+        message = "Rematch! The race starts when your friend joins.";
+        render();
+      },
+    });
   }
 
   /** Co-op: cells the other players have selected. */
@@ -1795,6 +1895,7 @@ export function mountApp(
     session = null;
     if (pending?.keepRoom) pending = null;
     s.conn.close();
+    s.peek?.close();
     saveLive();
   }
 
@@ -1802,7 +1903,7 @@ export function mountApp(
     if (m.type === "welcome") {
       s.online = new Set(m.online);
       for (const entry of m.log) onRelayed(s, entry, true);
-      if (!s.started && !s.setup)
+      if (!s.started && !s.setup && !s.rematch)
         message = `Nobody has opened room ${s.room} yet. Check the code.`;
     } else if (m.type === "joined") {
       s.online.add(m.from);
@@ -1817,7 +1918,13 @@ export function mountApp(
     }
     if (session === s) {
       if (s.started) saveLive();
-      else if (s.roomBoard && pending === null) offerRoomGame(s);
+      else if (s.roomBoard && s.rematch && s.mode === "race") {
+        // Rematch: a friend is already there, so join their race straight away.
+        startGame(s.roomBoard, "", true);
+        enterRoom(s);
+      } else if (s.roomBoard && pending === null) offerRoomGame(s);
+      else if (s.rematch && !s.rematch.hosting && m.type === "welcome")
+        hostRematch(s);
     }
     render();
   }
@@ -1872,12 +1979,16 @@ export function mountApp(
     s.setup = m;
     s.mode = m.mode;
     if (s.started) {
-      // Rejoining after a reload: the board should be this room's puzzle.
-      if (m.puzzle !== setupMessage(m.mode, state).puzzle) {
+      if (m.puzzle === setupMessage(m.mode, state).puzzle) return;
+      if (s.rematch) {
+        // Both asked for a rematch at once and their puzzle got there first.
+        s.started = false;
+      } else {
+        // Rejoining after a reload: the board should be this room's puzzle.
         leaveRoom();
         message = "You left the live room: this is a different puzzle.";
+        return;
       }
-      return;
     }
     try {
       s.roomBoard = gameFromSetup(gameFromPuzzle(parseGrid(m.puzzle)), m);
@@ -1901,6 +2012,22 @@ export function mountApp(
     saveHistory();
   }
 
+  /** The room's game is on the board: say hello and play. */
+  function enterRoom(s: LiveSession): void {
+    const host = s.setup ? nameOf(s, s.setup.from) : "Your friend";
+    s.started = true;
+    s.roomBoard = null;
+    sendHello(s);
+    if (s.mode === "race") sendProgress(s);
+    coopMode = s.mode ?? coopMode;
+    saveLive();
+    message =
+      s.mode === "race"
+        ? `The race is on against ${host === "Your friend" ? "your friend" : host}. Go!`
+        : `You're playing together in room ${s.room}.`;
+    render();
+  }
+
   /** Ask (if needed) and then switch to the room's game. */
   function offerRoomGame(s: LiveSession): void {
     const host = s.setup ? nameOf(s, s.setup.from) : "Your friend";
@@ -1909,19 +2036,7 @@ export function mountApp(
       start: () => s.roomBoard!,
       keepRoom: true,
       yes: "Join",
-      then: () => {
-        s.started = true;
-        s.roomBoard = null;
-        sendHello(s);
-        if (s.mode === "race") sendProgress(s);
-        coopMode = s.mode ?? coopMode;
-        saveLive();
-        message =
-          s.mode === "race"
-            ? `The race is on against ${host}. Go!`
-            : `You're playing together in room ${s.room}.`;
-        render();
-      },
+      then: () => enterRoom(s),
       cancel: () => {
         if (session !== s) return;
         leaveRoom();
@@ -2030,6 +2145,13 @@ export function mountApp(
     leadersText.replaceChildren(...parts);
     leaders.hidden = parts.length === 0;
     leaveButton.hidden = !s;
+    const over = s !== null && raceOver(s);
+    rematchButton.hidden = !over;
+    if (over) {
+      rematchButton.textContent =
+        s.rematchBy !== null ? "Join rematch" : "Rematch";
+      watchRematch(s);
+    }
   }
 
   function check(): void {
@@ -2137,6 +2259,7 @@ export function mountApp(
     render();
   };
   leaveButton.addEventListener("click", leaveAndSay);
+  rematchButton.addEventListener("click", rematch);
   leaveRoomButton.addEventListener("click", leaveAndSay);
   playButton.addEventListener("click", playEntered);
   copyButton.addEventListener("click", () => void copyLink());
@@ -2274,6 +2397,7 @@ export function mountApp(
     setTheme,
     startRoom,
     joinRoom,
+    rematch,
     leaveRoom: () => {
       leaveRoom();
       render();
@@ -2286,6 +2410,7 @@ export function mountApp(
     },
     destroy: () => {
       session?.conn.close();
+      session?.peek?.close();
       clearInterval(timerId);
       clearTimeout(pressTimer);
       document.removeEventListener("keydown", onKey);

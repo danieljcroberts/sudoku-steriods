@@ -102,6 +102,27 @@ export function parseRoomCode(text: string): string | null {
   return CODE_PATTERN.test(t) ? t : null;
 }
 
+/**
+ * The room a rematch moves to: worked out from the old code, so everyone in
+ * a race finds the same new room without swapping codes again (and with no
+ * extra message to the server). Never the same code as `code`.
+ */
+export function nextRoomCode(code: string, salt = "rematch"): string {
+  // FNV-1a over the code, then one letter per step of the hash.
+  let h = 0x811c9dc5;
+  for (const ch of `${salt}:${code}`) {
+    h ^= ch.charCodeAt(0);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  let next = "";
+  for (let i = 0; i < CODE_LENGTH; i++) {
+    next += CODE_LETTERS[h % CODE_LETTERS.length];
+    h = Math.floor(h / CODE_LETTERS.length);
+    h = Math.imul(h ^ (h >>> 13), 0x5bd1e995) >>> 0 || 1;
+  }
+  return next === code ? nextRoomCode(code, `${salt}+`) : next;
+}
+
 /** A random id for this player in a room, like "k3x9q2ma". */
 export function newPlayerId(random: () => number): string {
   let id = "";
