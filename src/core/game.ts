@@ -97,6 +97,25 @@ export function toggleNote(
   return { ...state, notes };
 }
 
+/**
+ * Fill every empty cell's notes with its candidates: the digits not already
+ * in its row, column or box (counting the player's entries, right or wrong).
+ * Existing notes in empty cells are replaced. Returns the same state if
+ * nothing changes.
+ */
+export function fillNotes(state: GameState): GameState {
+  let notes: number[] | null = null;
+  for (let i = 0; i < CELLS; i++) {
+    if (state.values[i] !== 0) continue;
+    let mask = NOTE_MASK;
+    for (const p of PEERS[i]!) mask &= ~(1 << state.values[p]!);
+    if (mask === state.notes[i]) continue;
+    notes ??= [...state.notes];
+    notes[i] = mask;
+  }
+  return notes ? { ...state, notes } : state;
+}
+
 /** Digits (ascending) noted in cell i. */
 export function notesOf(state: GameState, i: number): number[] {
   const out: number[] = [];

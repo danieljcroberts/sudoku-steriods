@@ -23,6 +23,7 @@ import {
   serializeGame,
   setCell,
   toggleNote,
+  fillNotes,
 } from "../core/game";
 import { type Difficulty, DIFFICULTIES } from "../core/generator";
 import {
@@ -225,6 +226,8 @@ export interface AppHandle {
   setNotesMode(on: boolean): void;
   /** What the Hint button does: point at the next cell, then give its digit. */
   showHint(): void;
+  /** What the Fill button does: note every empty cell's candidates (one undo step). */
+  fillNotes(): void;
   /** Start a new game right away, without asking. */
   newGame(difficulty: Difficulty): void;
   /** What the "New game" button does: asks first if there is progress to lose. */
@@ -586,7 +589,18 @@ export function mountApp(
   const hintButton = el("button", "hint", "💡 Hint");
   hintButton.type = "button";
   hintButton.title = "Hint (H)";
-  actions.append(undoButton, redoButton, notesButton, erase, hintButton);
+  const fillButton = el("button", "fill-notes", "✎ Fill");
+  fillButton.type = "button";
+  fillButton.title = "Fill in all candidate notes (F)";
+  fillButton.setAttribute("aria-label", "Fill in all candidate notes");
+  actions.append(
+    undoButton,
+    redoButton,
+    notesButton,
+    fillButton,
+    erase,
+    hintButton,
+  );
 
   const footer = el("div", "footer");
   const themeLabel = el("label", "theme-label", "Theme ");
@@ -911,6 +925,7 @@ export function mountApp(
     undoButton.disabled = !canUndo(history) || solved;
     redoButton.disabled = !canRedo(history) || solved;
     hintButton.disabled = solved || generating;
+    fillButton.disabled = solved || generating;
     renderTimer();
     renderBest();
     renderDaily();
@@ -1026,6 +1041,26 @@ export function mountApp(
     selected = hint.hint.cell;
     message = `💡 ${hintText(hint.hint, hint.level)}`;
     dismissPending();
+    render();
+  }
+
+  /** Note every empty cell's candidates, as one undoable move. */
+  function fillAllNotes(): void {
+    if (isComplete(state) || generating) return;
+    if (raceWaiting()) {
+      message = "The race starts when your friend joins.";
+      render();
+      return;
+    }
+    const next = fillNotes(state);
+    if (next === state) {
+      message = "✎ Notes are already filled in.";
+      dismissPending();
+      render();
+      return;
+    }
+    commit(next);
+    message = "✎ Notes filled in. Undo takes them back.";
     render();
   }
 
@@ -1809,6 +1844,7 @@ export function mountApp(
   redoButton.addEventListener("click", redo);
   notesButton.addEventListener("click", () => setNotesMode(!notesMode));
   hintButton.addEventListener("click", showHint);
+  fillButton.addEventListener("click", fillAllNotes);
   newButton.addEventListener("click", () =>
     requestNewGame(difficultySelect.value as Difficulty),
   );
@@ -1905,6 +1941,7 @@ export function mountApp(
     else if (/^[1-9]$/.test(e.key)) input(Number(e.key));
     else if (e.key === "n" || e.key === "N") setNotesMode(!notesMode);
     else if (e.key === "h" || e.key === "H") showHint();
+    else if (e.key === "f" || e.key === "F") fillAllNotes();
     else if (e.key === "u" || e.key === "U") undo();
     else if (e.key === "r" || e.key === "R") redo();
     else if (e.key === "Backspace" || e.key === "Delete" || e.key === "0")
@@ -1973,6 +2010,7 @@ export function mountApp(
     redo,
     setNotesMode,
     showHint,
+    fillNotes: fillAllNotes,
     newGame: startNewGame,
     requestNewGame,
     playDaily,

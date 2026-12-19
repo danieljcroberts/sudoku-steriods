@@ -365,12 +365,12 @@ body {
 
 .actions {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 8px;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 6px;
 }
 
 .actions button {
-  font-size: 1rem;
+  font-size: 0.9rem;
   padding: 12px 0;
   border-radius: 8px;
   border: 1px solid var(--line);
