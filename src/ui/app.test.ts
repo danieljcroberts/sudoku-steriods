@@ -23,6 +23,7 @@ import {
   type AppHandle,
   BEST_TIMES_KEY,
   DAILY_KEY,
+  HISTORY_KEY,
   LEADERBOARD_KEY,
   LIVE_KEY,
   mountApp,
@@ -439,11 +440,58 @@ describe("app", () => {
     }
   });
 
+  it("keeps undo and redo across a reload", () => {
+    cell(2).click();
+    key("4");
+    cell(3).click();
+    app.setNotesMode(true);
+    key("6");
+    app.setNotesMode(false);
+    cell(5).click();
+    key("6");
+    app.undo();
+    // Reload: a new app on the same storage.
+    app.destroy();
+    app = mountApp(root, { storage, nextSeed: () => 99 });
+    expect(button(".undo").disabled).toBe(false);
+    expect(button(".redo").disabled).toBe(false);
+    app.redo();
+    expect(cell(5).textContent).toBe("6");
+    app.undo();
+    app.undo();
+    expect(cell(3).querySelector(".notes")).toBeNull();
+    expect(cell(2).textContent).toBe("4");
+    app.undo();
+    expect(cell(2).textContent).toBe("");
+    expect(button(".undo").disabled).toBe(true);
+  });
+
+  it("drops a saved history that doesn't match the saved game", () => {
+    cell(2).click();
+    key("4");
+    app.destroy();
+    // The game was saved again without its history (e.g. storage full).
+    const game = JSON.parse(storage.getItem(STORAGE_KEY)!);
+    game.values[3] = 6;
+    storage.setItem(STORAGE_KEY, JSON.stringify(game));
+    app = mountApp(root, { storage, nextSeed: () => 99 });
+    expect(button(".undo").disabled).toBe(true);
+    storage.setItem(HISTORY_KEY, "garbage");
+    app.destroy();
+    app = mountApp(root, { storage, nextSeed: () => 99 });
+    expect(button(".undo").disabled).toBe(true);
+  });
+
   it("new game clears undo and redo", () => {
     cell(2).click();
     key("4");
     app.undo();
     app.newGame("easy");
+    expect(button(".undo").disabled).toBe(true);
+    expect(button(".redo").disabled).toBe(true);
+    // Also after a reload.
+    app.destroy();
+    app = mountApp(root, { storage, nextSeed: () => 99 });
     expect(button(".undo").disabled).toBe(true);
     expect(button(".redo").disabled).toBe(true);
   });

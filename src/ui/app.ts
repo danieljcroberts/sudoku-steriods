@@ -37,6 +37,7 @@ import {
   replacePresent,
   undoHistory,
 } from "../core/history";
+import { deserializeHistory, serializeHistory } from "../core/saved-history";
 import {
   addEntry,
   deserializeLeaderboard,
@@ -114,6 +115,8 @@ export const THEME_KEY = "sudoku-steriods:theme";
 export const NAME_KEY = "sudoku-steriods:name";
 /** The live room being played in, so a reload rejoins it. */
 export const LIVE_KEY = "sudoku-steriods:live";
+/** Undo/redo steps of the saved game, so undo works after a reload. */
+export const HISTORY_KEY = "sudoku-steriods:history";
 
 /** What the link in the Share panel carries. */
 export type ShareMode = "puzzle" | "challenge" | "progress";
@@ -312,8 +315,14 @@ export function mountApp(
   let theme = parseTheme(safeGet(storage, THEME_KEY));
   /** What to say about the solve that just happened (empty after a reload). */
   let solvedNote = "";
-  /** Undo/redo history (in memory, not saved); its present is always `state`. */
-  let history: History<GameState> = createHistory(state);
+  /**
+   * Undo/redo history; its present is always `state`. Saved under HISTORY_KEY
+   * when its steps change (not on clock ticks), restored if it fits the game.
+   */
+  let history: History<GameState> = deserializeHistory(
+    safeGet(storage, HISTORY_KEY),
+    state,
+  );
   let selected: number | null = null;
   let message = "";
   let notesMode = false;
@@ -634,6 +643,15 @@ export function mountApp(
       storage?.setItem(STORAGE_KEY, serializeGame(state));
     } catch {
       // Storage full or unavailable: the game still works, it just won't persist.
+    }
+  }
+
+  /** Save the undo/redo steps (with the game, after every step change). */
+  function saveHistory(): void {
+    try {
+      storage?.setItem(HISTORY_KEY, serializeHistory(history));
+    } catch {
+      // As in save(): undo just won't survive a reload.
     }
   }
 
@@ -980,6 +998,7 @@ export function mountApp(
     if (!wasSolved && isComplete(state)) onSolved();
     shareLocalChange(prev);
     save();
+    saveHistory();
     render();
     if (!boardPanel.hidden) renderLeaderboard();
   }
@@ -1012,6 +1031,7 @@ export function mountApp(
     dismissPending();
     shareLocalChange(prev);
     save();
+    saveHistory();
     render();
   }
 
@@ -1089,6 +1109,7 @@ export function mountApp(
     message = note;
     solvedNote = "";
     save();
+    saveHistory();
     render();
     prefetch(state.difficulty);
   }
@@ -1687,6 +1708,7 @@ export function mountApp(
     state = history.present;
     if (isComplete(state)) onSolved();
     save();
+    saveHistory();
   }
 
   /** Ask (if needed) and then switch to the room's game. */
