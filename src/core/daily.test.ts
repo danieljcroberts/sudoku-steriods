@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { isComplete } from "./game";
+import { generatePuzzle } from "./generator";
 import {
   addDays,
   dailyDifficulty,
   dailyGame,
+  dailyGameFrom,
   dailySeed,
   dailyStreak,
   deserializeDaily,
@@ -51,6 +53,12 @@ describe("daily puzzle", () => {
     expect(a.difficulty).toBe("easy");
     expect(isComplete(a)).toBe(false);
     expect(dailyGame("2026-12-22").givens).not.toEqual(a.givens);
+  });
+
+  it("builds the daily game from a puzzle generated elsewhere", () => {
+    const day = "2026-12-21";
+    const puzzle = generatePuzzle(dailyDifficulty(day), dailySeed(day));
+    expect(dailyGameFrom(day, puzzle)).toEqual(dailyGame(day));
   });
 
   it("adds days across month and year ends", () => {

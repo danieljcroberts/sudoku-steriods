@@ -13,12 +13,20 @@ import {
   serializeGame,
   setCell,
   toggleNote,
+  gameFromGenerated,
 } from "./game";
+import { generatePuzzle } from "./generator";
 
 describe("game", () => {
   it("starts with values equal to givens", () => {
     const g = newGame("easy", 7);
     expect(g.values).toEqual(g.givens);
+  });
+
+  it("builds the same game from an already generated puzzle", () => {
+    expect(gameFromGenerated(generatePuzzle("easy", 7))).toEqual(
+      newGame("easy", 7),
+    );
   });
 
   it("sets and clears editable cells without mutating", () => {

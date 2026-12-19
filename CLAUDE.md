@@ -35,6 +35,8 @@ src/core/   pure game logic: no DOM, no window, no localStorage
 src/ui/     plain-DOM UI
   app.ts        mountApp(root, { storage, nextSeed }) returns a handle (used by tests)
   live.ts       LiveConnection: WebSocket to a room, queues while offline, reconnects with backoff
+  generate.ts   GenerateFn + workerGenerator (Web Worker client; falls back to the main thread if the worker dies) + handleGenerate
+  generator.worker.ts the worker entry (main.ts loads it with `new Worker(new URL(...), { type: "module" })`)
   live-config.ts LIVE_SERVER: the live server URL ("" hides the live modes); app tests mock it to ""
   style.css     mobile-first layout
 src/pwa/    offline / installable (PWA) support
@@ -63,6 +65,12 @@ src/main.ts entry point (mounts the app with window.localStorage)
 - Keep dependencies minimal (dev-only so far: vite, typescript, vitest, jsdom, prettier). Commit `package-lock.json`.
 - Vitest runs with `maxWorkers: 2` and `testTimeout: 30s` (`vite.config.ts`) because the factory runner is a small, heavily shared box. Without them, CPU starvation made trivial tests time out at random.
 - TypeScript is v7 (the native compiler). `tsc --noEmit` is the type check, and Vite/Vitest do the transpiling.
+
+## Generating off the main thread
+
+- `main.ts` passes `mountApp` a `generate` option backed by a Web Worker. With it, "New game" and the daily puzzle are generated in the worker (`launch` in `app.ts`): the old board stays on hold (`.generating`, input/undo/clock paused, "Making a new puzzle…") until it arrives. Any other game starting meanwhile bumps `gameToken`, so a late puzzle is dropped.
+- The next puzzle is made ahead of time, one per difficulty (`prefetch`): for the current game's level after each start and at mount, and for a level as soon as it is picked. So "New game" is usually instant.
+- Without `generate` (most tests) everything stays synchronous, as before. Seed links and the first game on a fresh install still generate synchronously (easy, fast).
 
 ## Sharing
 

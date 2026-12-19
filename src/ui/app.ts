@@ -12,6 +12,7 @@ import {
   conflicts,
   deserializeGame,
   formatTime,
+  gameFromGenerated,
   type GameState,
   hasProgress,
   isComplete,
@@ -84,6 +85,8 @@ import {
   type DailyResults,
   dailyDifficulty,
   dailyGame,
+  dailyGameFrom,
+  dailySeed,
   dailyStreak,
   deserializeDaily,
   isDay,
@@ -94,6 +97,7 @@ import {
 import { parseTheme, type Theme, THEME_LABELS, THEMES } from "../core/theme";
 import { LiveConnection, type SocketFactory } from "./live";
 import { LIVE_SERVER } from "./live-config";
+import type { GenerateFn } from "./generate";
 
 export const STORAGE_KEY = "sudoku-steriods:game";
 /** Fastest solve per difficulty (see core/records.ts). */
@@ -184,6 +188,13 @@ export interface AppOptions {
   random?: () => number;
   /** Reloads the page (the "Reload" button on the update bar). */
   reload?: () => void;
+  /**
+   * Generates puzzles off the main thread (a Web Worker in main.ts), so the
+   * page stays responsive while a hard puzzle is made. The next puzzle of the
+   * current (or picked) difficulty is made ahead of time. Omit to generate
+   * synchronously (tests).
+   */
+  generate?: GenerateFn;
 }
 
 /** A game waiting for the player to confirm it may replace the current one. */
@@ -191,7 +202,7 @@ interface PendingGame {
   question: string;
   /** Difficulty to show in the picker meanwhile (for "New game"). */
   difficulty?: Difficulty;
-  start: () => GameState;
+  start: () => GameState | Promise<GameState>;
   /** Joining a live room: keep the room when the game starts. */
   keepRoom?: boolean;
   /** Runs after the game has started. */
@@ -302,6 +313,13 @@ export function mountApp(
   let notesMode = false;
   /** Game waiting for confirmation, or null when not asking. */
   let pending: PendingGame | null = null;
+  /** True while a new game is being generated (the board is on hold). */
+  let generating = false;
+  /** Bumped by every started game, so a late generated one is dropped. */
+  let gameToken = 0;
+  const generate = options.generate;
+  /** Next puzzles made ahead of time (with `generate`), one per difficulty. */
+  const ready = new Map<Difficulty, Promise<GameState>>();
   /** Name put in challenge links. */
   let playerName = cleanName(safeGet(storage, NAME_KEY) ?? "");
   /** Which link the Share panel shows. */
@@ -665,7 +683,7 @@ export function mountApp(
     const difficulty = dailyDifficulty(day);
     requestGame({
       question: `Play today's daily puzzle (${difficulty})?`,
-      start: () => dailyGame(day),
+      start: () => freshDaily(day),
       yes: "Play daily",
       then: () => {
         message = `Daily ${difficulty} puzzle: the same grid for everyone today.${doneText}`;
@@ -879,6 +897,7 @@ export function mountApp(
     renderDaily();
     renderTarget();
     app.classList.toggle("solved", solved);
+    app.classList.toggle("generating", generating);
     status.textContent = solved
       ? [
           solvedNote || `Solved in ${formatTime(state.elapsed)}! 🎉`,
@@ -932,7 +951,7 @@ export function mountApp(
   }
 
   function input(value: number): void {
-    if (selected === null || isComplete(state)) return;
+    if (selected === null || isComplete(state) || generating) return;
     if (raceWaiting()) {
       message = "The race starts when your friend joins.";
       render();
@@ -945,7 +964,7 @@ export function mountApp(
 
   /** Move through the history, keeping the clock where it is. */
   function travel(step: (h: History<GameState>) => History<GameState>): void {
-    if (isComplete(state)) return;
+    if (isComplete(state) || generating) return;
     const moved = step(history);
     if (moved === history) return;
     const prev = state;
@@ -976,7 +995,8 @@ export function mountApp(
   }
 
   function tick(): void {
-    if (isComplete(state) || document.hidden || raceWaiting()) return;
+    if (isComplete(state) || document.hidden || raceWaiting() || generating)
+      return;
     state = addTime(state, 1);
     history = replacePresent(history, state);
     save();
@@ -984,6 +1004,8 @@ export function mountApp(
   }
 
   function startGame(next: GameState, note = "", keepRoom = false): void {
+    gameToken++;
+    generating = false;
     if (!keepRoom) leaveRoom();
     state = next;
     history = createHistory(state);
@@ -993,17 +1015,75 @@ export function mountApp(
     solvedNote = "";
     save();
     render();
+    prefetch(state.difficulty);
+  }
+
+  /** Generate a game in the background (needs `generate`). */
+  function generateGame(difficulty: Difficulty): Promise<GameState> {
+    const seed = nextSeed();
+    return generate!(difficulty, seed).then(gameFromGenerated);
+  }
+
+  /** Start making the next `difficulty` puzzle, unless one is on its way. */
+  function prefetch(difficulty: Difficulty): void {
+    if (!generate || ready.has(difficulty)) return;
+    const next = generateGame(difficulty);
+    ready.set(difficulty, next);
+    next.catch(() => ready.delete(difficulty));
+  }
+
+  /** A new random game: at once without `generate`, else made ahead/off-thread. */
+  function freshGame(difficulty: Difficulty): GameState | Promise<GameState> {
+    if (!generate) return newGame(difficulty, nextSeed());
+    const next = ready.get(difficulty) ?? generateGame(difficulty);
+    ready.delete(difficulty);
+    return next;
+  }
+
+  /** Today's daily puzzle (generated off the main thread when possible). */
+  function freshDaily(day: string): GameState | Promise<GameState> {
+    if (!generate) return dailyGame(day);
+    return generate(dailyDifficulty(day), dailySeed(day)).then((p) =>
+      dailyGameFrom(day, p),
+    );
+  }
+
+  /** Start the game `request` makes, waiting for it if it is generated. */
+  function launch(request: PendingGame): void {
+    const next = request.start();
+    if (!(next instanceof Promise)) {
+      startGame(next, "", request.keepRoom);
+      request.then?.();
+      return;
+    }
+    const token = ++gameToken;
+    generating = true;
+    pending = null;
+    message = "Making a new puzzle…";
+    render();
+    next.then(
+      (game) => {
+        if (token !== gameToken) return;
+        startGame(game, "", request.keepRoom);
+        request.then?.();
+      },
+      (e: unknown) => {
+        if (token !== gameToken) return;
+        generating = false;
+        message = `Couldn't make a puzzle: ${errorText(e)}`;
+        render();
+      },
+    );
   }
 
   function startNewGame(difficulty: Difficulty): void {
-    startGame(newGame(difficulty, nextSeed()));
+    launch({ question: "", start: () => freshGame(difficulty) });
   }
 
   /** Start `request` now, or ask first if there is progress to lose. */
   function requestGame(request: PendingGame): void {
     if (!hasProgress(state)) {
-      startGame(request.start(), "", request.keepRoom);
-      request.then?.();
+      launch(request);
       return;
     }
     pending = request;
@@ -1015,15 +1095,13 @@ export function mountApp(
     requestGame({
       question: `Start a new ${difficulty} game?`,
       difficulty,
-      start: () => newGame(difficulty, nextSeed()),
+      start: () => freshGame(difficulty),
     });
   }
 
   function confirmNewGame(): void {
     if (pending === null) return;
-    const request = pending;
-    startGame(request.start(), "", request.keepRoom);
-    request.then?.();
+    launch(pending);
   }
 
   function cancelNewGame(): void {
@@ -1693,6 +1771,10 @@ export function mountApp(
   newButton.addEventListener("click", () =>
     requestNewGame(difficultySelect.value as Difficulty),
   );
+  // Picking a level starts making its next puzzle, ready for "New game".
+  difficultySelect.addEventListener("change", () =>
+    prefetch(difficultySelect.value as Difficulty),
+  );
   updateLater.addEventListener("click", () => (updateBar.hidden = true));
   updateReload.addEventListener("click", () => {
     save();
@@ -1810,6 +1892,7 @@ export function mountApp(
   save();
   render();
   openSharedFromUrl();
+  prefetch(state.difficulty);
 
   /** Open a puzzle passed in the page URL, then drop it from the URL. */
   function openSharedFromUrl(): void {

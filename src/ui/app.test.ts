@@ -7,7 +7,9 @@ import {
   HARD_PUZZLE,
   knownGame,
 } from "../core/fixtures";
-import { dailyGame } from "../core/daily";
+import { dailyGame, dailySeed } from "../core/daily";
+import { type Difficulty, generatePuzzle } from "../core/generator";
+import type { GenerateFn } from "./generate";
 import { newGame, serializeGame, setCell, toggleNote } from "../core/game";
 import type { SocketLike } from "./live";
 import { Room } from "../../server/room";
@@ -1351,5 +1353,114 @@ describe("live play", () => {
     expect(leading(root)).toBe("Dan 41/81");
     expect(root.querySelector<HTMLElement>(".target")!.hidden).toBe(true);
     expect(root.querySelector<HTMLElement>(".live-leave")!.hidden).toBe(true);
+  });
+});
+
+describe("generating off the main thread", () => {
+  /** A `generate` option whose puzzles arrive only when released. */
+  function slowGenerator() {
+    const calls: {
+      difficulty: Difficulty;
+      seed: number;
+      release: () => void;
+      fail: () => void;
+    }[] = [];
+    const generate: GenerateFn = (difficulty, seed) =>
+      new Promise((resolve, reject) => {
+        calls.push({
+          difficulty,
+          seed,
+          release: () => resolve(generatePuzzle(difficulty, seed)),
+          fail: () => reject(new Error("worker gone")),
+        });
+      });
+    return { generate, calls };
+  }
+
+  let seed = 0;
+  function mountSlow(generate: GenerateFn, now?: () => Date): void {
+    app.destroy();
+    root.replaceChildren();
+    seed = 100;
+    app = mountApp(root, { storage, nextSeed: () => ++seed, generate, now });
+  }
+
+  it("makes the next puzzle ahead of time and starts it from there", async () => {
+    const { generate, calls } = slowGenerator();
+    mountSlow(generate);
+    // The saved game is easy: its next puzzle is made straight away.
+    expect(calls.map((c) => [c.difficulty, c.seed])).toEqual([["easy", 101]]);
+    // Picking a level starts on that one too.
+    const select = root.querySelector<HTMLSelectElement>(".difficulty")!;
+    select.value = "beginner";
+    select.dispatchEvent(new Event("change"));
+    expect(calls[1]).toMatchObject({ difficulty: "beginner", seed: 102 });
+
+    const before = app.getState();
+    button(".new-game").click();
+    // Not ready yet: the old board stays, on hold.
+    expect(app.getState()).toBe(before);
+    expect(root.querySelector(".app")!.classList.contains("generating")).toBe(
+      true,
+    );
+    expect(root.querySelector(".status")!.textContent).toMatch(/Making/);
+    cell(2).click();
+    app.input(4);
+    expect(app.getState()).toBe(before);
+
+    calls[1]!.release();
+    await flush();
+    expect(app.getState().difficulty).toBe("beginner");
+    expect(app.getState().seed).toBe(102);
+    expect(app.getState().givens).toEqual(
+      generatePuzzle("beginner", 102).puzzle,
+    );
+    expect(root.querySelector(".app")!.classList.contains("generating")).toBe(
+      false,
+    );
+    // ...and the next beginner puzzle is already on its way.
+    expect(calls[2]).toMatchObject({ difficulty: "beginner", seed: 103 });
+  });
+
+  it("drops a puzzle that arrives after another game started", async () => {
+    const { generate, calls } = slowGenerator();
+    mountSlow(generate);
+    app.requestNewGame("easy"); // takes the prefetched easy (call 0)
+    app.newGame("beginner"); // supersedes it (call 1)
+    calls[0]!.release();
+    await flush();
+    expect(app.getState().difficulty).toBe("easy");
+    expect(app.getState().seed).toBe(0); // still the saved game
+    calls[1]!.release();
+    await flush();
+    expect(app.getState().difficulty).toBe("beginner");
+  });
+
+  it("says so when no puzzle can be made", async () => {
+    const { generate, calls } = slowGenerator();
+    mountSlow(generate);
+    const before = app.getState();
+    app.requestNewGame("easy");
+    calls[0]!.fail();
+    await flush();
+    expect(app.getState()).toBe(before);
+    expect(root.querySelector(".status")!.textContent).toMatch(
+      /Couldn't make a puzzle: worker gone/,
+    );
+    cell(2).click();
+    app.input(4);
+    expect(app.getState().values[2]).toBe(4);
+  });
+
+  it("generates the daily puzzle with the day's seed", async () => {
+    const { generate, calls } = slowGenerator();
+    const day = "2026-12-21"; // a Monday: easy
+    mountSlow(generate, () => new Date(2026, 11, 21, 10, 30));
+    app.playDaily();
+    const call = calls.find((c) => c.seed === dailySeed(day))!;
+    expect(call.difficulty).toBe("easy");
+    call.release();
+    await flush();
+    expect(app.getState()).toEqual(dailyGame(day));
   });
 });

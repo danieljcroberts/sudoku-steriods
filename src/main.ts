@@ -1,6 +1,21 @@
 import "./ui/style.css";
 import { mountApp } from "./ui/app";
 import { registerServiceWorker } from "./pwa/register";
+import { type GenerateFn, workerGenerator } from "./ui/generate";
+
+/** Puzzles are made in a Web Worker so the page never freezes on a hard one. */
+function createGenerator(): GenerateFn | undefined {
+  if (typeof Worker === "undefined") return undefined;
+  try {
+    const worker = new Worker(
+      new URL("./ui/generator.worker.ts", import.meta.url),
+      { type: "module" },
+    );
+    return workerGenerator(worker);
+  } catch {
+    return undefined;
+  }
+}
 
 const root = document.getElementById("app");
 const app = root
@@ -10,6 +25,7 @@ const app = root
       replaceUrl: (url) => window.history.replaceState(null, "", url),
       clipboard: navigator.clipboard,
       reload: () => window.location.reload(),
+      generate: createGenerator(),
     })
   : null;
 
