@@ -195,6 +195,64 @@ body {
   transition: opacity 0.2s 0.1s;
 }
 
+/* Paused: the digits are hidden and blurred behind the Resume cover. */
+.board {
+  position: relative;
+}
+
+.paused .grid {
+  filter: blur(6px);
+}
+
+.paused .grid .cell {
+  color: transparent;
+}
+
+.paused .grid .cell > * {
+  visibility: hidden;
+}
+
+.pause-cover {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+
+.pause-cover[hidden] {
+  display: none;
+}
+
+.pause-text {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.pause-cover .resume {
+  font-size: 1.1rem;
+  padding: 12px 28px;
+  border-radius: 8px;
+  border: 1px solid var(--entry);
+  background: var(--entry);
+  color: var(--on-accent);
+  cursor: pointer;
+}
+
+.info .pause {
+  font-size: 0.9rem;
+  padding: 4px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--fg);
+  cursor: pointer;
+}
+
 .grid {
   display: grid;
   grid-template-columns: repeat(9, 1fr);

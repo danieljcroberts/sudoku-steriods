@@ -441,6 +441,72 @@ describe("app", () => {
     }
   });
 
+  it("pauses the clock and hides the board until resumed", () => {
+    app.destroy();
+    vi.useFakeTimers();
+    try {
+      app = mountApp(root, { storage, nextSeed: () => 1 });
+      const appEl = root.querySelector(".app")!;
+      const cover = root.querySelector<HTMLElement>(".pause-cover")!;
+      app.select(2);
+      vi.advanceTimersByTime(10_000);
+      expect(app.getState().elapsed).toBe(10);
+      expect(cover.hidden).toBe(true);
+
+      button(".pause").click();
+      expect(app.isPaused()).toBe(true);
+      expect(appEl.classList.contains("paused")).toBe(true);
+      expect(cover.hidden).toBe(false);
+      vi.advanceTimersByTime(60_000);
+      expect(app.getState().elapsed).toBe(10);
+      // No moves, hints or cell picking while paused.
+      key("4");
+      padButton(4).click();
+      app.select(3);
+      key("h");
+      app.fillNotes();
+      app.undo();
+      expect(app.getState().values[2]).toBe(0);
+      expect(app.getState().notes.every((n) => n === 0)).toBe(true);
+      expect(cell(3).classList.contains("selected")).toBe(false);
+      expect(button(".hint").disabled).toBe(true);
+
+      button(".resume").click();
+      expect(app.isPaused()).toBe(false);
+      expect(appEl.classList.contains("paused")).toBe(false);
+      expect(cover.hidden).toBe(true);
+      vi.advanceTimersByTime(5_000);
+      expect(app.getState().elapsed).toBe(15);
+      key("4");
+      expect(app.getState().values[2]).toBe(4);
+
+      // P toggles it too; a new game starts unpaused.
+      key("p");
+      expect(app.isPaused()).toBe(true);
+      key("P");
+      expect(app.isPaused()).toBe(false);
+      key("p");
+      app.newGame("easy");
+      expect(app.isPaused()).toBe(false);
+      expect(cover.hidden).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("offers no pause once solved", () => {
+    const solution = parseGrid(EASY_SOLUTION);
+    expect(button(".pause").hidden).toBe(false);
+    for (let i = 0; i < 81; i++) {
+      if (app.getState().givens[i] !== 0) continue;
+      app.select(i);
+      app.input(solution[i]!);
+    }
+    expect(button(".pause").hidden).toBe(true);
+    app.togglePause();
+    expect(app.isPaused()).toBe(false);
+  });
+
   it("keeps undo and redo across a reload", () => {
     cell(2).click();
     key("4");

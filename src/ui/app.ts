@@ -247,6 +247,9 @@ export interface AppHandle {
   showHint(): void;
   /** What the Fill button does: note every empty cell's candidates (one undo step). */
   fillNotes(): void;
+  /** What the ⏸ button (or P) does: stop the clock and hide the board, or resume. */
+  togglePause(): void;
+  isPaused(): boolean;
   /** Start a new game right away, without asking. */
   newGame(difficulty: Difficulty): void;
   /** What the "New game" button does: asks first if there is progress to lose. */
@@ -356,6 +359,11 @@ export function mountApp(
   let pending: PendingGame | null = null;
   /** True while a new game is being generated (the board is on hold). */
   let generating = false;
+  /**
+   * Paused by the player: the clock stops and the board is hidden until they
+   * resume. Not saved, and not offered when solved, generating or live.
+   */
+  let paused = false;
   /** Bumped by every started game, so a late generated one is dropped. */
   let gameToken = 0;
   const generate = options.generate;
@@ -582,7 +590,19 @@ export function mountApp(
   const challengeButton = el("button", "challenge-button", "⚔ Challenge");
   challengeButton.type = "button";
   challengeButton.title = "Challenge a friend to beat your time";
-  info.append(timer, dailyLabel, best, target, status, challengeButton);
+  const pauseButton = el("button", "pause", "⏸");
+  pauseButton.type = "button";
+  pauseButton.title = "Pause (P)";
+  pauseButton.setAttribute("aria-label", "Pause");
+  info.append(
+    timer,
+    pauseButton,
+    dailyLabel,
+    best,
+    target,
+    status,
+    challengeButton,
+  );
 
   /** Who is ahead (races) or who is here (co-op). */
   const leaders = el("div", "leaders");
@@ -605,6 +625,14 @@ export function mountApp(
     cells.push(cell);
     grid.append(cell);
   }
+  /** The grid plus the cover shown over it while paused. */
+  const boardWrap = el("div", "board");
+  const pauseCover = el("div", "pause-cover");
+  const resumeButton = el("button", "resume", "▶ Resume");
+  resumeButton.type = "button";
+  pauseCover.append(el("p", "pause-text", "Paused"), resumeButton);
+  pauseCover.hidden = true;
+  boardWrap.append(grid, pauseCover);
 
   const pad = el("div", "numpad");
   for (let d = 1; d <= 9; d++) {
@@ -660,7 +688,7 @@ export function mountApp(
     confirmBar,
     info,
     leaders,
-    grid,
+    boardWrap,
     pad,
     actions,
     footer,
@@ -996,14 +1024,23 @@ export function mountApp(
     notesButton.classList.toggle("active", notesMode);
     undoButton.disabled = !canUndo(history) || solved;
     redoButton.disabled = !canRedo(history) || solved;
-    hintButton.disabled = solved || generating;
-    fillButton.disabled = solved || generating;
+    if (paused && !canPause()) paused = false;
+    hintButton.disabled = solved || generating || paused;
+    fillButton.disabled = solved || generating || paused;
+    pauseButton.hidden = !canPause();
+    pauseButton.textContent = paused ? "▶" : "⏸";
+    pauseButton.setAttribute("aria-label", paused ? "Resume" : "Pause");
+    pauseButton.setAttribute("aria-pressed", String(paused));
+    pauseCover.hidden = !paused;
+    grid.inert = paused;
+    grid.setAttribute("aria-hidden", String(paused));
     renderTimer();
     renderBest();
     renderDaily();
     renderTarget();
     app.classList.toggle("solved", solved);
     app.classList.toggle("generating", generating);
+    app.classList.toggle("paused", paused);
     status.textContent = solved
       ? [
           solvedNote || `Solved in ${formatTime(state.elapsed)}! 🎉`,
@@ -1025,7 +1062,7 @@ export function mountApp(
   }
 
   function select(i: number): void {
-    if (i < 0 || i >= CELLS) return;
+    if (i < 0 || i >= CELLS || paused) return;
     selected = i;
     message = "";
     dismissPending();
@@ -1058,7 +1095,7 @@ export function mountApp(
   }
 
   function input(value: number): void {
-    if (selected === null || isComplete(state) || generating) return;
+    if (selected === null || isComplete(state) || generating || paused) return;
     if (raceWaiting()) {
       message = "The race starts when your friend joins.";
       render();
@@ -1071,7 +1108,7 @@ export function mountApp(
 
   /** Move through the history, keeping the clock where it is. */
   function travel(step: (h: History<GameState>) => History<GameState>): void {
-    if (isComplete(state) || generating) return;
+    if (isComplete(state) || generating || paused) return;
     const moved = step(history);
     if (moved === history) return;
     const prev = state;
@@ -1099,7 +1136,7 @@ export function mountApp(
 
   /** Point at the next cell to fill; asked again, give its digit too. */
   function showHint(): void {
-    if (isComplete(state) || generating) return;
+    if (isComplete(state) || generating || paused) return;
     if (raceWaiting()) {
       message = "The race starts when your friend joins.";
       render();
@@ -1120,7 +1157,7 @@ export function mountApp(
 
   /** Note every empty cell's candidates, as one undoable move. */
   function fillAllNotes(): void {
-    if (isComplete(state) || generating) return;
+    if (isComplete(state) || generating || paused) return;
     if (raceWaiting()) {
       message = "The race starts when your friend joins.";
       render();
@@ -1143,8 +1180,29 @@ export function mountApp(
     render();
   }
 
+  /** Pausing is for solo play on an unfinished, ready board. */
+  function canPause(): boolean {
+    return !isComplete(state) && !generating && session === null;
+  }
+
+  /** Stop the clock and cover the board, or bring them back. */
+  function togglePause(): void {
+    if (!paused && !canPause()) return;
+    paused = !paused;
+    message = "";
+    render();
+    if (!paused) resumeButton.blur();
+    else resumeButton.focus();
+  }
+
   function tick(): void {
-    if (isComplete(state) || document.hidden || raceWaiting() || generating)
+    if (
+      isComplete(state) ||
+      document.hidden ||
+      raceWaiting() ||
+      generating ||
+      paused
+    )
       return;
     state = addTime(state, 1);
     history = replacePresent(history, state);
@@ -1155,6 +1213,7 @@ export function mountApp(
   function startGame(next: GameState, note = "", keepRoom = false): void {
     gameToken++;
     generating = false;
+    paused = false;
     if (!keepRoom) leaveRoom();
     state = next;
     history = createHistory(state);
@@ -1946,6 +2005,8 @@ export function mountApp(
   notesButton.addEventListener("click", () => setNotesMode(!notesMode));
   hintButton.addEventListener("click", showHint);
   fillButton.addEventListener("click", fillAllNotes);
+  pauseButton.addEventListener("click", togglePause);
+  resumeButton.addEventListener("click", togglePause);
   newButton.addEventListener("click", () =>
     requestNewGame(difficultySelect.value as Difficulty),
   );
@@ -2044,6 +2105,7 @@ export function mountApp(
     else if (e.key === "n" || e.key === "N") setNotesMode(!notesMode);
     else if (e.key === "h" || e.key === "H") showHint();
     else if (e.key === "f" || e.key === "F") fillAllNotes();
+    else if (e.key === "p" || e.key === "P") togglePause();
     else if (e.key === "u" || e.key === "U") undo();
     else if (e.key === "r" || e.key === "R") redo();
     else if (e.key === "Backspace" || e.key === "Delete" || e.key === "0")
@@ -2114,6 +2176,8 @@ export function mountApp(
     setNotesMode,
     showHint,
     fillNotes: fillAllNotes,
+    togglePause,
+    isPaused: () => paused,
     newGame: startNewGame,
     requestNewGame,
     playDaily,
