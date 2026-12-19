@@ -90,8 +90,11 @@ import {
   hintFocus,
   hintLevels,
   hintText,
-  techniqueNote,
+  type NotePart,
+  TECHNIQUE_EXPLAINS,
+  techniqueParts,
 } from "../core/hint";
+import type { Technique } from "../core/rater";
 import {
   bestRank,
   deserializeOnline,
@@ -481,8 +484,15 @@ export function mountApp(
   let fillMode = parseFillMode(safeGet(storage, FILL_KEY));
   /** What to say about the solve that just happened (empty after a reload). */
   let solvedNote = "";
-  /** techniqueNote for the solved puzzle, cached by its givens. */
-  let technique = { givens: "", note: "" };
+  /** techniqueParts for the solved puzzle, cached by its givens. */
+  let technique: { givens: string; parts: NotePart[] } = {
+    givens: "",
+    parts: [],
+  };
+  /** The technique whose explanation is open under the solve message. */
+  let explainTechnique: Technique | null = null;
+  /** Text and explanation last put in the status line (to keep its buttons). */
+  let statusKey = "";
   /**
    * Undo/redo history; its present is always `state`. Saved under HISTORY_KEY
    * when its steps change (not on clock ticks), restored if it fits the game.
@@ -1190,13 +1200,65 @@ export function mountApp(
     }
   }
 
-  /** "Needed: X-chain." for the solved puzzle (rated once per puzzle). */
-  function neededTechnique(): string {
+  /**
+   * "Needed: X-chain." for the solved puzzle (rated once per puzzle). Each
+   * technique name is a button that opens its explanation.
+   */
+  function neededNode(): HTMLElement | "" {
     const givens = serializeGrid(state.givens);
     if (technique.givens !== givens) {
-      technique = { givens, note: techniqueNote(state.givens) };
+      technique = { givens, parts: techniqueParts(state.givens) };
     }
-    return technique.note;
+    if (technique.parts.length === 0) return "";
+    const span = el("span", "needed");
+    for (const part of technique.parts) {
+      if (!part.technique) {
+        span.append(part.text);
+        continue;
+      }
+      const t = part.technique;
+      const button = el("button", "technique-link", part.text);
+      button.type = "button";
+      button.title = "What is this?";
+      button.setAttribute("aria-expanded", String(explainTechnique === t));
+      button.addEventListener("click", () => {
+        explainTechnique = explainTechnique === t ? null : t;
+        render();
+      });
+      span.append(button);
+    }
+    return span;
+  }
+
+  /** Puts the status line in place; rebuilt only when its text or open explanation changes. */
+  function setStatus(solved: boolean): void {
+    const pieces: (string | HTMLElement)[] = solved
+      ? [
+          solvedNote || `Solved in ${formatTime(state.elapsed)}! 🎉`,
+          onlineNote,
+          neededNode(),
+          session?.started ? session.result : "",
+          challengeResult(state.challenge),
+          message,
+        ].filter((p): p is string | HTMLElement => Boolean(p))
+      : [message];
+    const explain =
+      solved && explainTechnique !== null
+        ? el("span", "technique-explain", TECHNIQUE_EXPLAINS[explainTechnique])
+        : null;
+    const key =
+      pieces
+        .map((p) => (typeof p === "string" ? p : (p.textContent ?? "")))
+        .join(" ") + (explain ? `|${explainTechnique}` : "");
+    if (key === statusKey) return;
+    statusKey = key;
+    const nodes: Node[] = [];
+    pieces.forEach((p, i) => {
+      if (i > 0) nodes.push(document.createTextNode(" "));
+      nodes.push(typeof p === "string" ? document.createTextNode(p) : p);
+    });
+    if (explain) nodes.push(explain);
+    status.replaceChildren(...nodes);
   }
 
   function renderDailyStats(): void {
@@ -1708,18 +1770,8 @@ export function mountApp(
     app.classList.toggle("generating", generating);
     app.classList.toggle("paused", paused);
     app.classList.toggle("gave-up", gaveUp());
-    status.textContent = solved
-      ? [
-          solvedNote || `Solved in ${formatTime(state.elapsed)}! 🎉`,
-          onlineNote,
-          neededTechnique(),
-          session?.started ? session.result : "",
-          challengeResult(state.challenge),
-          message,
-        ]
-          .filter(Boolean)
-          .join(" ")
-      : message;
+    if (!solved) explainTechnique = null;
+    setStatus(solved);
     challengeButton.hidden = !solved;
     confirmBar.hidden = pending === null;
     if (pending !== null) {
@@ -3200,8 +3252,13 @@ export function mountApp(
     )
       return;
     if (e.key === "Escape") {
-      // One thing per press: the pad highlight, a prompt or panel, then
-      // the selected cell.
+      // One thing per press: an open explanation, the pad highlight, a
+      // prompt or panel, then the selected cell.
+      if (explainTechnique !== null) {
+        explainTechnique = null;
+        render();
+        return;
+      }
       const busy = padHighlight !== 0 || pending !== null || !boardPanel.hidden;
       if (padHighlight !== 0) {
         padHighlight = 0;

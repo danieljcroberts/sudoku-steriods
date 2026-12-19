@@ -198,6 +198,31 @@ body {
   color: var(--success);
 }
 
+/* Technique names in the solve message open a short explanation. The padding
+   widens the tap target without moving the text. */
+.technique-link {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  padding: 8px 4px;
+  margin: -8px -4px;
+  cursor: pointer;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+
+.technique-link[aria-expanded="true"] {
+  text-decoration-style: solid;
+}
+
+.technique-explain {
+  display: block;
+  margin-top: 4px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
 /* A new puzzle is being made: the old board is on hold. */
 .generating .grid {
   opacity: 0.5;

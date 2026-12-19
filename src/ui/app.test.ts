@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseGrid } from "../core/board";
+import { TECHNIQUE_EXPLAINS } from "../core/hint";
 import {
   EASY_PUZZLE,
   EASY_SOLUTION,
@@ -968,6 +969,38 @@ describe("app", () => {
       app.destroy();
       app = mountApp(root, { storage, nextSeed: () => 99 });
       expect(status()).toMatch(/Needed: (Naked|Hidden) single\./);
+    });
+
+    it("opens a short explanation when the technique name is tapped", () => {
+      remount(30);
+      solve();
+      const link = () =>
+        root.querySelector<HTMLButtonElement>(".technique-link");
+      const explain = () => root.querySelector(".technique-explain");
+      expect(link()!.textContent).toMatch(/^(Naked|Hidden) single$/);
+      expect(explain()).toBeNull();
+      link()!.click();
+      expect(link()!.getAttribute("aria-expanded")).toBe("true");
+      expect(explain()!.textContent).toBe(
+        TECHNIQUE_EXPLAINS[
+          link()!.textContent === "Naked single"
+            ? "nakedSingle"
+            : "hiddenSingle"
+        ],
+      );
+      expect(status()).toMatch(/Needed: (Naked|Hidden) single\./);
+      // Escape closes it first; the solved board stays solved.
+      key("Escape");
+      expect(explain()).toBeNull();
+      expect(link()!.getAttribute("aria-expanded")).toBe("false");
+      link()!.click();
+      link()!.click();
+      expect(explain()).toBeNull();
+      // A new game drops any open explanation.
+      link()!.click();
+      expect(explain()).not.toBeNull();
+      button(".new-game").click();
+      expect(explain()).toBeNull();
     });
 
     it("doesn't record a solve that used hints", () => {
