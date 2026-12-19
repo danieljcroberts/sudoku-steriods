@@ -1041,6 +1041,7 @@ body {
 }
 
 .live-leave,
+.live-give-up,
 .live-rematch {
   flex: 0 0 auto;
   font-size: 0.85rem;

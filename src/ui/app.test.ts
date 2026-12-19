@@ -1971,6 +1971,77 @@ describe("live play", () => {
     expect(JSON.parse(storage.getItem(LIVE_KEY)!).room).toBe(next);
   });
 
+  it("lets the loser give up, stopping the clock and the board", async () => {
+    // Only the clock is faked: the fake sockets still need real timeouts.
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const { f } = await startRace();
+      const giveUp = (r: HTMLElement) =>
+        r.querySelector<HTMLButtonElement>(".live-give-up")!;
+      expect(giveUp(friendRoot).hidden).toBe(true);
+      f.giveUp(); // nobody has won yet: nothing happens
+      vi.advanceTimersByTime(5_000);
+      expect(f.getState().elapsed).toBe(5);
+
+      solveAll(app);
+      await flush();
+      // The winner has nothing to give up; the loser does.
+      expect(giveUp(root).hidden).toBe(true);
+      expect(giveUp(friendRoot).hidden).toBe(false);
+      vi.advanceTimersByTime(3_000);
+      expect(f.getState().elapsed).toBe(8);
+
+      giveUp(friendRoot).click();
+      expect(giveUp(friendRoot).hidden).toBe(true);
+      expect(statusOf(friendRoot)).toMatch(
+        /You gave up at 30\/81\. Dan won the race in 0:05\./,
+      );
+      expect(leaders(friendRoot)).toEqual([
+        "You (gave up) 30/81",
+        "Dan ✓ 0:05",
+      ]);
+      // The clock has stopped and the board takes no more digits.
+      vi.advanceTimersByTime(10_000);
+      expect(f.getState().elapsed).toBe(8);
+      const empty = f.getState().values.indexOf(0);
+      f.select(empty);
+      f.input(solution[empty]!);
+      expect(f.getState().values[empty]).toBe(0);
+      expect(
+        friendRoot.querySelector<HTMLButtonElement>(".hint")!.disabled,
+      ).toBe(true);
+      // A rematch is still on offer.
+      expect(rematchButton(friendRoot).hidden).toBe(false);
+
+      // A reload remembers it.
+      expect(JSON.parse(friendStorage.getItem(LIVE_KEY)!).gaveUp).toBe(true);
+      mountFriend();
+      await flush();
+      vi.advanceTimersByTime(10_000);
+      expect(friend!.getState().elapsed).toBe(8);
+      expect(leaders(friendRoot)[0]).toBe("You (gave up) 30/81");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("says how far behind the loser finished", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const { f } = await startRace();
+      solveAll(app);
+      await flush();
+      vi.advanceTimersByTime(42_000);
+      solveAll(f);
+      await flush();
+      expect(statusOf(friendRoot)).toMatch(
+        /Dan won the race in 0:00, 0:42 ahead of you\./,
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("ends up in one rematch when both ask at once", async () => {
     const { f } = await startRace();
     solveAll(app);

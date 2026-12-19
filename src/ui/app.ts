@@ -232,6 +232,8 @@ interface LiveSession {
   peek: LiveConnection | null;
   /** Someone is waiting in the rematch room (their name, if known). */
   rematchBy: string | null;
+  /** This player gave up a lost race: the clock and the board stop. */
+  gaveUp: boolean;
 }
 
 export interface AppOptions {
@@ -400,6 +402,11 @@ export interface AppHandle {
    * there, or hosts a new puzzle of the same difficulty.
    */
   rematch(): void;
+  /**
+   * In a live race a friend has already won: stop the clock and the board
+   * (the Give up button). Does nothing otherwise.
+   */
+  giveUp(): void;
   /** Link that invites a friend into the current live room ("" if none). */
   roomLink(): string;
   /** Show the "Update ready" bar: a new version is waiting for a reload. */
@@ -809,9 +816,12 @@ export function mountApp(
   const leadersText = el("span", "leaders-text");
   const rematchButton = el("button", "live-rematch", "Rematch");
   rematchButton.type = "button";
+  const giveUpButton = el("button", "live-give-up", "Give up");
+  giveUpButton.type = "button";
+  giveUpButton.title = "Stop the clock: your friend has already won";
   const leaveButton = el("button", "live-leave", "Leave");
   leaveButton.type = "button";
-  leaders.append(leadersText, rematchButton, leaveButton);
+  leaders.append(leadersText, giveUpButton, rematchButton, leaveButton);
 
   const grid = el("div", "grid");
   grid.setAttribute("role", "grid");
@@ -1468,6 +1478,7 @@ export function mountApp(
     syncPicker();
     const bad = conflicts(state);
     const solved = isComplete(state);
+    const done = finished();
     const peers =
       selected === null ? new Set<number>() : new Set(PEERS[selected]);
     if (paused) padHighlight = 0;
@@ -1507,11 +1518,11 @@ export function mountApp(
     }
     notesButton.setAttribute("aria-pressed", String(notesMode));
     notesButton.classList.toggle("active", notesMode);
-    undoButton.disabled = !canUndo(history) || solved;
-    redoButton.disabled = !canRedo(history) || solved;
+    undoButton.disabled = !canUndo(history) || done;
+    redoButton.disabled = !canRedo(history) || done;
     if (paused && !canPause()) paused = false;
-    hintButton.disabled = solved || generating || paused;
-    fillButton.disabled = solved || generating || paused;
+    hintButton.disabled = done || generating || paused;
+    fillButton.disabled = done || generating || paused;
     const fill = FILL_BUTTON[fillMode];
     fillButton.textContent = fill.text;
     fillButton.title = `${fill.title} (F)`;
@@ -1532,6 +1543,7 @@ export function mountApp(
     app.classList.toggle("solved", solved);
     app.classList.toggle("generating", generating);
     app.classList.toggle("paused", paused);
+    app.classList.toggle("gave-up", gaveUp());
     status.textContent = solved
       ? [
           solvedNote || `Solved in ${formatTime(state.elapsed)}! 🎉`,
@@ -1611,7 +1623,7 @@ export function mountApp(
       highlightDigit(value);
       return;
     }
-    if (selected === null || isComplete(state) || generating || paused) return;
+    if (selected === null || finished() || generating || paused) return;
     if (padHighlight !== 0) {
       padHighlight = 0;
       render();
@@ -1628,7 +1640,7 @@ export function mountApp(
 
   /** Move through the history, keeping the clock where it is. */
   function travel(step: (h: History<GameState>) => History<GameState>): void {
-    if (isComplete(state) || generating || paused) return;
+    if (finished() || generating || paused) return;
     const moved = step(history);
     if (moved === history) return;
     const prev = state;
@@ -1657,7 +1669,7 @@ export function mountApp(
 
   /** Point at the next cell to fill; asked again, give its digit too. */
   function showHint(): void {
-    if (isComplete(state) || generating || paused) return;
+    if (finished() || generating || paused) return;
     if (raceWaiting()) {
       message = "The race starts when your friend joins.";
       render();
@@ -1682,7 +1694,7 @@ export function mountApp(
 
   /** Note every empty cell's candidates, as one undoable move. */
   function fillAllNotes(): void {
-    if (isComplete(state) || generating || paused) return;
+    if (finished() || generating || paused) return;
     if (raceWaiting()) {
       message = "The race starts when your friend joins.";
       render();
@@ -1717,6 +1729,16 @@ export function mountApp(
     render();
   }
 
+  /** Gave up a lost live race (see giveUp). */
+  function gaveUp(): boolean {
+    return session?.started === true && session.gaveUp;
+  }
+
+  /** Solved, or gave up: the clock and the board have stopped. */
+  function finished(): boolean {
+    return isComplete(state) || gaveUp();
+  }
+
   /** Pausing is for solo play on an unfinished, ready board. */
   function canPause(): boolean {
     return !isComplete(state) && !generating && session === null;
@@ -1733,13 +1755,7 @@ export function mountApp(
   }
 
   function tick(): void {
-    if (
-      isComplete(state) ||
-      document.hidden ||
-      raceWaiting() ||
-      generating ||
-      paused
-    )
+    if (finished() || document.hidden || raceWaiting() || generating || paused)
       return;
     state = addTime(state, 1);
     history = replacePresent(history, state);
@@ -2175,7 +2191,13 @@ export function mountApp(
       storage?.setItem(
         LIVE_KEY,
         s?.started && s.mode
-          ? JSON.stringify({ room: s.room, mode: s.mode, id: s.id, seq: s.seq })
+          ? JSON.stringify({
+              room: s.room,
+              mode: s.mode,
+              id: s.id,
+              seq: s.seq,
+              ...(s.gaveUp ? { gaveUp: true } : {}),
+            })
           : "",
       );
     } catch {
@@ -2223,6 +2245,7 @@ export function mountApp(
       rematch: null,
       peek: null,
       rematchBy: null,
+      gaveUp: false,
     };
     return s;
   }
@@ -2265,6 +2288,41 @@ export function mountApp(
       others(s).length === 0 &&
       !isComplete(state)
     );
+  }
+
+  /** The fastest other player who finished the race: [id, seconds]. */
+  function raceWinner(s: LiveSession): [string, number] | null {
+    let winner: [string, number] | null = null;
+    for (const [id, p] of s.progress) {
+      if (id === s.id) continue;
+      if (p.solved !== undefined && (!winner || p.solved < winner[1]))
+        winner = [id, p.solved];
+    }
+    return winner;
+  }
+
+  /** A race a friend has won while this player is still solving. */
+  function raceLost(s: LiveSession): boolean {
+    return (
+      s.started && s.mode === "race" && !finished() && raceWinner(s) !== null
+    );
+  }
+
+  /** Stop the clock and the board once a friend has won the race. */
+  function giveUp(): void {
+    const s = session;
+    if (!s || !raceLost(s)) return;
+    const [id, seconds] = raceWinner(s)!;
+    s.gaveUp = true;
+    selected = null;
+    padHighlight = 0;
+    hint = null;
+    saveLive();
+    message =
+      `You gave up at ${filledCount(state)}/${CELLS}. ` +
+      `${nameOf(s, id)} won the race in ${formatTime(seconds)}.`;
+    dismissPending();
+    render();
   }
 
   /** A live race someone has finished: time for a rematch. */
@@ -2372,13 +2430,11 @@ export function mountApp(
     const s = session;
     if (!s?.started) return;
     if (s.mode === "race") {
-      let winner: [string, number] | null = null;
-      for (const [id, p] of s.progress) {
-        if (p.solved !== undefined && (!winner || p.solved < winner[1]))
-          winner = [id, p.solved];
-      }
+      const winner = raceWinner(s);
+      const gap = winner ? Math.floor(state.elapsed) - winner[1] : 0;
       s.result = winner
-        ? `${nameOf(s, winner[0])} won the race in ${formatTime(winner[1])}.`
+        ? `${nameOf(s, winner[0])} won the race in ${formatTime(winner[1])}` +
+          (gap > 0 ? `, ${formatTime(gap)} ahead of you.` : ".")
         : "You won the race! 🏁";
     } else {
       const names = others(s).map((id) => nameOf(s, id));
@@ -2621,6 +2677,7 @@ export function mountApp(
       )
         return;
       session = openSession(room, mode, true, id, seq as number);
+      session.gaveUp = mode === "race" && data.gaveUp === true;
       coopMode = mode;
     } catch {
       // A bad save: just don't rejoin.
@@ -2656,7 +2713,7 @@ export function mountApp(
         } else {
           const me: Racer = {
             id: s.id,
-            name: "You",
+            name: s.gaveUp ? "You (gave up)" : "You",
             filled: filledCount(state),
             ...(isComplete(state) ? { solved: Math.floor(state.elapsed) } : {}),
           };
@@ -2721,6 +2778,7 @@ export function mountApp(
     leadersText.replaceChildren(...parts);
     leaders.hidden = parts.length === 0;
     leaveButton.hidden = !s;
+    giveUpButton.hidden = !(s && raceLost(s));
     const over = s !== null && raceOver(s);
     rematchButton.hidden = !over;
     if (over) {
@@ -2840,6 +2898,7 @@ export function mountApp(
   };
   leaveButton.addEventListener("click", leaveAndSay);
   rematchButton.addEventListener("click", rematch);
+  giveUpButton.addEventListener("click", giveUp);
   leaveRoomButton.addEventListener("click", leaveAndSay);
   playButton.addEventListener("click", playEntered);
   copyButton.addEventListener("click", () => void copyLink());
@@ -3010,6 +3069,7 @@ export function mountApp(
     startRoom,
     joinRoom,
     rematch,
+    giveUp,
     leaveRoom: () => {
       leaveRoom();
       render();
