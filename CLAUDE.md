@@ -34,7 +34,7 @@ src/core/   pure game logic: no DOM, no window, no localStorage
 src/ui/     plain-DOM UI
   app.ts        mountApp(root, { storage, nextSeed }) returns a handle (used by tests)
   live.ts       LiveConnection: WebSocket to a room, queues while offline, reconnects with backoff
-  live-config.ts LIVE_SERVER: the live server URL ("" hides the live modes)
+  live-config.ts LIVE_SERVER: the live server URL ("" hides the live modes); app tests mock it to ""
   style.css     mobile-first layout
 src/pwa/    offline / installable (PWA) support
   sw.ts         buildServiceWorker(files): pure generator of the service worker source
@@ -76,7 +76,7 @@ src/main.ts entry point (mounts the app with window.localStorage)
 
 ## Live play
 
-- `server/` relays JSON messages per room (`wss://<host>/room/<CODE>?id=<player id>`). It stamps `from` and a rising `seq`, sends every message to everyone (sender included) and keeps what a late/reconnecting player needs: the first `setup`, latest `hello`/`progress` per player, all `move`s. `cursor` is not kept. Deploy: `server/README.md`, then set `LIVE_SERVER` in `src/ui/live-config.ts`.
+- `server/` relays JSON messages per room (`wss://<host>/room/<CODE>?id=<player id>`). It stamps `from` and a rising `seq`, sends every message to everyone (sender included) and keeps what a late/reconnecting player needs: the first `setup`, latest `hello`/`progress` per player, all `move`s. `cursor` is not kept. It is deployed as the Worker `sudoku-steriods-live` on the owner's Cloudflare account (`wss://sudoku-steriods-live.danieljcroberts.workers.dev`, set in `src/ui/live-config.ts`). If you change `server/` or the protocol in `src/core/live.ts`, redeploy the Worker (`server/README.md`) or old and new code will disagree.
 - Room codes are 4 letters; links are `?room=CODE` (in `SHARE_PARAMS`, stripped after opening; pasting one in the Share box joins too).
 - Race: the host's puzzle restarts from empty (confirm if there is progress); the board and clock wait until another player's `hello` arrives. Players only send `progress` (correct-cell count from `filledCount`, `solved` seconds), never digits. The leader bar (`.leaders`) highlights `leaderOf`. The first finisher wins (shown in the solve message).
 - Co-op: `setup` carries the host's board and notes. Every local change (commit, undo, redo) is sent as `move`s from `diffMoves(prev, state)` (full cell content, so the later move wins). A partner's move is applied to the whole undo history (`mapHistory`), so undo only takes back your own moves. Partners' selected cells get `.partner` (`--partner` colour in every theme).
