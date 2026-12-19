@@ -26,4 +26,7 @@ U or Ctrl/Cmd+Z to undo, R, Ctrl/Cmd+Y or Ctrl/Cmd+Shift+Z to redo.
 `./test.sh` on every push to `main` and publishes `dist/` to GitHub Pages:
 https://danieljcroberts.github.io/sudoku-steriods/
 
+Android: `ci/android.yml` is a GitHub Actions template that wraps the build with Capacitor and
+produces a debug APK. Copy it to `.github/workflows/android.yml` to enable it.
+
 See [CLAUDE.md](CLAUDE.md) for the code layout and conventions.

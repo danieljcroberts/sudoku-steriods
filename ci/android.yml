@@ -1,0 +1,56 @@
+# Android debug APK build (Capacitor). TEMPLATE: copy this file to
+# .github/workflows/android.yml to enable it. It lives here because the
+# factory's token cannot push workflow files.
+#
+# On every push to main it builds the web app, wraps dist/ with Capacitor and
+# uploads app-debug.apk as a workflow artifact. Capacitor is installed only in
+# CI (--no-save) so the web app's dependencies and lockfile stay unchanged.
+name: Android debug APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      # The Android SDK is preinstalled on ubuntu-latest (ANDROID_HOME is set).
+
+      - name: Build web app
+        run: |
+          npm ci
+          npm run build
+
+      - name: Add Capacitor Android project
+        run: |
+          npm install --no-save @capacitor/core@9 @capacitor/cli@9 @capacitor/android@9
+          npx cap add android
+          npx cap sync android
+
+      - name: Build debug APK
+        working-directory: android
+        run: ./gradlew assembleDebug --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sudoku-steriods-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
