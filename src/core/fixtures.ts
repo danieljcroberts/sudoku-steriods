@@ -13,6 +13,19 @@ export const HARD_PUZZLE =
 export const HARD_SOLUTION =
   "812753649943682175675491283154237896369845721287169534521974368438526917796318452";
 
+/**
+ * Generated expert puzzles whose hardest required technique is the one named
+ * (each used once). Format: "puzzle solution".
+ */
+export const EXPERT_NEEDS = {
+  xyzWing:
+    "..5..9...47..65...3.9...8.25....317.......4..7......35....1..28...52......1.34... 125389764478265913369471852582643179913752486746198235634917528897526341251834697",
+  simpleColouring:
+    "85.27...........9.12.........8...15...1..7...2765....9...43.5......5..61.6...9..4 859274613647315892123968745498623157531897426276541389912436578384752961765189234",
+  xChain:
+    ".83..5...4..89....2..3..6.....2....6..9.3...1...1..27..........1......29..4.5.3.. 783625194456891732291374685317248956629537841548169273972413568135786429864952317",
+} as const;
+
 /** A game on EASY_PUZZLE with no moves made. */
 export function knownGame(): GameState {
   const givens = parseGrid(EASY_PUZZLE);

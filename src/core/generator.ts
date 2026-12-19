@@ -3,7 +3,8 @@ import { createRng, type Rng, shuffle } from "./random";
 import { BEGINNER_CLUES, rateDifficulty, ratePuzzle } from "./rater";
 import { countSolutions, solve } from "./solver";
 
-export type Difficulty = "beginner" | "easy" | "medium" | "hard" | "expert";
+export type Difficulty =
+  "beginner" | "easy" | "medium" | "hard" | "expert" | "extreme";
 
 /** All levels, easiest first (the order of the picker). */
 export const DIFFICULTIES: readonly Difficulty[] = [
@@ -12,14 +13,15 @@ export const DIFFICULTIES: readonly Difficulty[] = [
   "medium",
   "hard",
   "expert",
+  "extreme",
 ];
 
 /**
  * Fewest givens the generator leaves for each difficulty. Difficulty itself
  * comes from the solving techniques a puzzle needs (see rater.ts); this floor
  * just keeps beginner and easy puzzles from being long and sparse (beginner
- * and easy both need only singles; beginner gives many more clues). Medium,
- * hard and expert dig as far as they can.
+ * and easy both need only singles; beginner gives many more clues). The
+ * harder levels dig as far as they can.
  */
 export const MIN_CLUES: Record<Difficulty, number> = {
   beginner: BEGINNER_CLUES,
@@ -27,12 +29,13 @@ export const MIN_CLUES: Record<Difficulty, number> = {
   medium: 17,
   hard: 17,
   expert: 17,
+  extreme: 17,
 };
 
 /**
  * Attempts before giving up on an exact match. Each attempt takes a few ms
- * and about 1 in 8 lands on "hard" (1 in 2 on "expert"), so running out is
- * practically impossible.
+ * and about 1 in 11 lands on "hard" (1 in 6 on "expert", 1 in 3 on
+ * "extreme"), so running out is practically impossible.
  */
 const MAX_ATTEMPTS = 200;
 
@@ -54,7 +57,7 @@ export function generateSolvedGrid(rng: Rng): Grid {
  * Remove clues from a solved grid in random order, keeping each removal only
  * if the puzzle can still be solved by logic no harder than `difficulty`.
  * Logic never guesses, so a puzzle it can solve has exactly one solution.
- * Expert has no technique limit, so it only checks that the solution stays
+ * Extreme has no technique limit, so it only checks that the solution stays
  * unique (with the backtracking solver).
  */
 function dig(solution: Grid, difficulty: Difficulty, rng: Rng): Grid {
@@ -68,7 +71,7 @@ function dig(solution: Grid, difficulty: Difficulty, rng: Rng): Grid {
     const saved = puzzle[i]!;
     puzzle[i] = 0;
     const ok =
-      difficulty === "expert"
+      difficulty === "extreme"
         ? countSolutions(puzzle, 2) === 1
         : ratePuzzle(puzzle, difficulty).solved;
     if (ok) clues--;
@@ -81,7 +84,8 @@ function dig(solution: Grid, difficulty: Difficulty, rng: Rng): Grid {
  * Generate a puzzle with exactly one solution whose hardest required
  * technique matches `difficulty`: singles only for beginner (45 clues) and
  * easy (36), up to pairs/triples and locked candidates for medium,
- * X-wing/Y-wing/swordfish for hard, and more than the rater knows for expert.
+ * X-wing/Y-wing/swordfish for hard, XYZ-wing/simple colouring/X-chains for
+ * expert, and more than the rater knows for extreme.
  * The same seed and difficulty always give the same puzzle.
  */
 export function generatePuzzle(difficulty: Difficulty, seed: number): Puzzle {

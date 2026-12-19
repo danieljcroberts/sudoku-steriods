@@ -19,7 +19,10 @@ export type Technique =
   | "hiddenTriple"
   | "xWing"
   | "yWing"
-  | "swordfish";
+  | "swordfish"
+  | "xyzWing"
+  | "simpleColouring"
+  | "xChain";
 
 /** Which difficulty each technique belongs to. */
 export const TECHNIQUE_DIFFICULTY: Record<Technique, Difficulty> = {
@@ -33,6 +36,9 @@ export const TECHNIQUE_DIFFICULTY: Record<Technique, Difficulty> = {
   xWing: "hard",
   yWing: "hard",
   swordfish: "hard",
+  xyzWing: "expert",
+  simpleColouring: "expert",
+  xChain: "expert",
 };
 
 /**
@@ -47,6 +53,7 @@ const LEVEL: Record<Difficulty, number> = {
   medium: 1,
   hard: 2,
   expert: 3,
+  extreme: 4,
 };
 
 export interface Rating {
@@ -59,8 +66,8 @@ export interface Rating {
   /** Hardest technique used, or null if none was needed. */
   hardest: Technique | null;
   /**
-   * Difficulty of the hardest technique (beginner/easy/medium/hard); null if
-   * the puzzle wasn't solved.
+   * Difficulty of the hardest technique (beginner..expert); null if the
+   * puzzle wasn't solved.
    */
   difficulty: Difficulty | null;
 }
@@ -115,7 +122,10 @@ for (const box of BOXES) {
  */
 export interface StepInfo {
   technique: Technique;
-  /** The cells that make the pattern (for singles: the cell filled). */
+  /**
+   * The cells that make the pattern (for singles: the cell filled), sorted,
+   * except for wings, which list the pivot first.
+   */
   cells: number[];
   /** The digits the pattern is about. */
   digits: number[];
@@ -378,8 +388,176 @@ const yWing: Step = (b) => {
         }
       }
       if (progress) {
-        b.note(() => pattern("yWing", [pivot, p, q], digitsOf(c), [], []));
+        b.note(() => ({
+          ...pattern("yWing", [], digitsOf(c), [], []),
+          cells: [pivot, p, q], // pivot first (hint texts name it)
+        }));
         return true;
+      }
+    }
+  }
+  return false;
+};
+
+/**
+ * XYZ-wing: a pivot {a,b,c} sees pincers {a,c} and {b,c}; any cell that sees
+ * all three can't be c.
+ */
+const xyzWing: Step = (b) => {
+  for (let pivot = 0; pivot < CELLS; pivot++) {
+    const pm = b.cands[pivot]!;
+    if (popcount(pm) !== 3) continue;
+    const pincers = PEERS[pivot]!.filter((p) => {
+      const m = b.cands[p]!;
+      return popcount(m) === 2 && (m & pm) === m;
+    });
+    for (const [p, q] of combinations(pincers, 2) as [number, number][]) {
+      const mp = b.cands[p]!;
+      const mq = b.cands[q]!;
+      const c = mp & mq;
+      if (popcount(c) !== 1 || (mp | mq) !== pm) continue;
+      let progress = false;
+      for (const x of PEERS[pivot]!) {
+        if (x !== p && x !== q && PEER_SETS[p]!.has(x) && PEER_SETS[q]!.has(x))
+          progress = b.eliminate(x, c) || progress;
+      }
+      if (progress) {
+        b.note(() => ({
+          ...pattern("xyzWing", [], digitsOf(c), [], []),
+          cells: [pivot, p, q], // pivot first (hint texts name it)
+        }));
+        return true;
+      }
+    }
+  }
+  return false;
+};
+
+/** Pairs of cells that are the only two places for digit d in some unit. */
+function strongLinks(b: Board, d: number): Map<number, number[]> {
+  const links = new Map<number, number[]>();
+  for (const unit of UNITS) {
+    const cells = b.cellsWith(unit, d);
+    if (cells.length !== 2) continue;
+    const [x, y] = cells as [number, number];
+    for (const [from, to] of [
+      [x, y],
+      [y, x],
+    ] as const) {
+      const list = links.get(from) ?? [];
+      if (!list.includes(to)) list.push(to);
+      links.set(from, list);
+    }
+  }
+  return links;
+}
+
+/**
+ * Simple colouring: on one digit, cells linked by strong links (the only two
+ * places in a unit) alternate between "is d" and "isn't d", so give them two
+ * colours. If two cells of one colour see each other, that colour is false
+ * (wrap); a cell that sees both colours can't be d (trap).
+ */
+const simpleColouring: Step = (b) => {
+  for (let d = 1; d <= 9; d++) {
+    const bit = 1 << d;
+    const links = strongLinks(b, d);
+    const seen = new Set<number>();
+    for (const start of links.keys()) {
+      if (seen.has(start)) continue;
+      // Two-colour the cluster from start.
+      const colour = new Map<number, 0 | 1>([[start, 0]]);
+      const queue = [start];
+      seen.add(start);
+      while (queue.length) {
+        const c = queue.shift()!;
+        for (const n of links.get(c)!) {
+          if (colour.has(n)) continue;
+          colour.set(n, colour.get(c) === 0 ? 1 : 0);
+          seen.add(n);
+          queue.push(n);
+        }
+      }
+      if (colour.size < 4) continue; // smaller clusters are simpler patterns
+      const cluster = [...colour.keys()];
+      const sides = [0, 1].map((k) =>
+        cluster.filter((c) => colour.get(c) === k),
+      );
+      // Wrap: two cells of one colour in a unit.
+      for (const side of sides) {
+        const clash = side.some((x) => side.some((y) => PEER_SETS[x]!.has(y)));
+        if (!clash) continue;
+        for (const c of side) b.eliminate(c, bit);
+        b.note(() => pattern("simpleColouring", cluster, [d], [], []));
+        return true;
+      }
+      // Trap: an uncoloured cell that sees both colours.
+      let progress = false;
+      for (let x = 0; x < CELLS; x++) {
+        if (!(b.cands[x]! & bit) || colour.has(x)) continue;
+        const peers = PEER_SETS[x]!;
+        if (sides.every((side) => side.some((c) => peers.has(c))))
+          progress = b.eliminate(x, bit) || progress;
+      }
+      if (progress) {
+        b.note(() => pattern("simpleColouring", cluster, [d], [], []));
+        return true;
+      }
+    }
+  }
+  return false;
+};
+
+/**
+ * X-chain: on one digit, a chain from cell s to cell e that alternates strong
+ * links (one of the two must be d) and weak links (both can't be d), starting
+ * and ending with a strong link. If s isn't d then e is, so a cell that sees
+ * both s and e can't be d.
+ */
+const xChain: Step = (b) => {
+  for (let d = 1; d <= 9; d++) {
+    const bit = 1 << d;
+    const links = strongLinks(b, d);
+    const withD: number[] = [];
+    for (let c = 0; c < CELLS; c++) if (b.cands[c]! & bit) withD.push(c);
+    for (const s of links.keys()) {
+      // Breadth-first over (cell, on): "on" cells are d if s isn't.
+      const parent = new Map<number, number>(); // key = cell * 2 + on
+      const queue = [s * 2];
+      parent.set(s * 2, -1);
+      while (queue.length) {
+        const key = queue.shift()!;
+        const c = key >> 1;
+        const on = key & 1;
+        const next = on
+          ? withD.filter((n) => PEER_SETS[c]!.has(n)) // weak: on -> off
+          : (links.get(c) ?? []); // strong: off -> on
+        for (const n of next) {
+          const nk = n * 2 + (on ^ 1);
+          if (parent.has(nk)) continue;
+          parent.set(nk, key);
+          queue.push(nk);
+          if (on || n === s) continue;
+          // n is on: s or n is d, so cells seeing both aren't.
+          let progress = false;
+          for (const x of withD) {
+            if (
+              x !== s &&
+              x !== n &&
+              PEER_SETS[s]!.has(x) &&
+              PEER_SETS[n]!.has(x)
+            )
+              progress = b.eliminate(x, bit) || progress;
+          }
+          if (progress) {
+            b.note(() => {
+              const chain: number[] = [];
+              for (let k = nk; k !== -1; k = parent.get(k)!) chain.push(k >> 1);
+              return pattern("xChain", [...new Set(chain)], [d], [], []);
+            });
+            return true;
+          }
+        }
       }
     }
   }
@@ -442,6 +620,9 @@ const STEPS: [Technique, Step][] = [
   ["xWing", fish("xWing", 2)],
   ["yWing", yWing],
   ["swordfish", fish("swordfish", 3)],
+  ["xyzWing", xyzWing],
+  ["simpleColouring", simpleColouring],
+  ["xChain", xChain],
 ];
 
 /**
@@ -460,7 +641,7 @@ export function ratePuzzle(grid: Grid, maxDifficulty?: Difficulty): Rating {
       difficulty: null,
     };
   }
-  const limit = LEVEL[maxDifficulty ?? "expert"];
+  const limit = LEVEL[maxDifficulty ?? "extreme"];
   const steps = STEPS.filter(([t]) => LEVEL[TECHNIQUE_DIFFICULTY[t]] <= limit);
   const b = new Board(grid);
   let hardest = -1;
@@ -492,10 +673,10 @@ function singlesLevel(top: Technique | null, grid: Grid): Difficulty {
 
 /**
  * Difficulty of a puzzle known to have exactly one solution: the rater's
- * verdict, or "expert" when it needs more than the rater's techniques.
+ * verdict, or "extreme" when it needs more than the rater's techniques.
  */
 export function rateDifficulty(grid: Grid): Difficulty {
-  return ratePuzzle(grid).difficulty ?? "expert";
+  return ratePuzzle(grid).difficulty ?? "extreme";
 }
 
 /** The next cell a player can fill by logic, and the steps that lead to it. */

@@ -61,7 +61,7 @@ describe("solve stats", () => {
           medium: { solved: 2, total: -1 },
           hard: { solved: 2, total: 99.9 },
           expert: "x",
-          extreme: { solved: 1, total: 1 },
+          nightmare: { solved: 1, total: 1 },
         }),
       ),
     ).toEqual({ hard: { solved: 2, total: 99 } });

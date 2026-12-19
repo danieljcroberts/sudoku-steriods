@@ -3,6 +3,7 @@ import { parseGrid, serializeGrid } from "./board";
 import {
   EASY_PUZZLE,
   EASY_SOLUTION,
+  EXPERT_NEEDS,
   HARD_PUZZLE,
   HARD_SOLUTION,
 } from "./fixtures";
@@ -51,11 +52,15 @@ const NEEDS: [Technique, string][] = [
     "swordfish",
     "....17..49...4..2..2..96......8.1..7.6.....85..2......2....96..6..4...5..14.3.... 356217894971348526428596713549861237763924185182753469235179648697482351814635972",
   ],
+  ["xyzWing", EXPERT_NEEDS.xyzWing],
+  ["simpleColouring", EXPERT_NEEDS.simpleColouring],
+  ["xChain", EXPERT_NEEDS.xChain],
 ];
 
 const EASIER: Partial<Record<Difficulty, Difficulty>> = {
   medium: "easy",
   hard: "medium",
+  expert: "hard",
 };
 
 describe("ratePuzzle", () => {
@@ -82,8 +87,8 @@ describe("ratePuzzle", () => {
     expect(ratePuzzle(grid).difficulty).toBe("easy");
   });
 
-  it("rates unique puzzles beyond its techniques expert", () => {
-    expect(rateDifficulty(parseGrid(HARD_PUZZLE))).toBe("expert");
+  it("rates unique puzzles beyond its techniques extreme", () => {
+    expect(rateDifficulty(parseGrid(HARD_PUZZLE))).toBe("extreme");
     expect(rateDifficulty(parseGrid(EASY_PUZZLE))).toBe("easy");
   });
 
