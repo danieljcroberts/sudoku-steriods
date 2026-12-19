@@ -417,6 +417,12 @@ body {
   color: var(--on-accent);
 }
 
+.hints-used {
+  color: var(--subtle);
+  font-size: 0.85em;
+  white-space: nowrap;
+}
+
 .best {
   font-variant-numeric: tabular-nums;
   color: var(--subtle);

@@ -761,6 +761,36 @@ describe("app", () => {
       expect(app.getBestTimes()).toEqual({ easy: 20 });
     });
 
+    it("doesn't record a solve that used hints", () => {
+      storage.setItem(BEST_TIMES_KEY, JSON.stringify({ easy: 100 }));
+      remount(9);
+      const hints = () => root.querySelector<HTMLElement>(".hints-used")!;
+      expect(hints().hidden).toBe(true);
+      button(".hint").click();
+      button(".hint").click();
+      expect(app.getState().hints).toBe(2);
+      expect(hints().hidden).toBe(false);
+      expect(hints().textContent).toBe("💡 2");
+      // The count survives undo and a reload.
+      cell(2).click();
+      padButton(4).click();
+      app.undo();
+      expect(app.getState().hints).toBe(2);
+      remount(9, app.getState());
+      expect(app.getState().hints).toBe(2);
+      solve();
+      expect(status()).toMatch(
+        /Solved in 0:09 with 2 hints\. 💡 Hinted solves aren't recorded\./,
+      );
+      expect(app.getBestTimes()).toEqual({ easy: 100 });
+      expect(storage.getItem(LEADERBOARD_KEY)).toBeNull();
+      expect(storage.getItem(STATS_KEY)).toBeNull();
+      // A new game starts without hints.
+      app.newGame("easy");
+      expect(app.getState().hints).toBeUndefined();
+      expect(hints().hidden).toBe(true);
+    });
+
     it("ignores corrupt saved best times", () => {
       storage.setItem(BEST_TIMES_KEY, "{oops");
       remount(30);
@@ -844,6 +874,17 @@ describe("app", () => {
       expect(app.getState().daily).toBe(MONDAY);
       button(".daily-button").click();
       expect(status()).toMatch(/A new one comes tomorrow/);
+    });
+
+    it("doesn't count a hinted daily solve", () => {
+      remount();
+      button(".daily-button").click();
+      button(".hint").click();
+      solve();
+      expect(status()).toMatch(/Hinted solves aren't recorded/);
+      expect(status()).not.toMatch(/Daily done/);
+      expect(app.getDailyResults()).toEqual({});
+      expect(button(".daily-button").textContent).toBe("📅");
     });
 
     describe("daily links", () => {
