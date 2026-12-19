@@ -143,6 +143,7 @@ import {
 import {
   averageTime,
   deserializeStats,
+  recordHintedStat,
   recordStat,
   serializeStats,
   type SolveStats,
@@ -1122,9 +1123,11 @@ export function mountApp(
     const time = formatTime(state.elapsed);
     const hints = hintsUsed(state);
     if (hints > 0) {
-      // Hinted solves don't count for times, the leaderboard, stats or the
-      // daily (streak, online board).
+      // Hinted solves don't count for times, the leaderboard, the average or the
+      // daily (they only bump the separate "with hints" count) (streak, online board).
       latest = null;
+      stats = recordHintedStat(stats, state.difficulty);
+      saveStats();
       solvedNote = `Solved in ${time} with ${hints} hint${hints === 1 ? "" : "s"}. 💡 Hinted solves aren't recorded.`;
       return;
     }
@@ -1232,6 +1235,7 @@ export function mountApp(
       boardStat("Solved", String(level?.solved ?? 0)),
       boardStat("Average", average === null ? "–" : formatTime(average)),
       boardStat("Best", best === undefined ? "–" : formatTime(best)),
+      ...(level?.hinted ? [boardStat("With hints", String(level.hinted))] : []),
     );
     boardStats.hidden = !level && best === undefined;
     boardList.replaceChildren(

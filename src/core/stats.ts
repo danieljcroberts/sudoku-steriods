@@ -7,6 +7,8 @@ export interface LevelStats {
   solved: number;
   /** Sum of all solve times, in whole seconds. */
   total: number;
+  /** Puzzles solved with hints. Not in `solved`/`total`, so averages stay honest. */
+  hinted?: number;
 }
 
 /** Solve count and total time per difficulty. Missing = never solved. */
@@ -34,6 +36,18 @@ export function recordStat(
       solved: prev.solved + 1,
       total: prev.total + Math.floor(seconds),
     },
+  };
+}
+
+/** Count one solve that used hints (no time kept). */
+export function recordHintedStat(
+  stats: SolveStats,
+  difficulty: Difficulty,
+): SolveStats {
+  const prev = stats[difficulty] ?? { solved: 0, total: 0 };
+  return {
+    ...stats,
+    [difficulty]: { ...prev, hinted: (prev.hinted ?? 0) + 1 },
   };
 }
 
@@ -82,9 +96,14 @@ export function deserializeStats(text: string | null): SolveStats | null {
   for (const d of DIFFICULTIES) {
     const raw = (data as Record<string, unknown>)[d];
     if (typeof raw !== "object" || raw === null) continue;
-    const { solved, total } = raw as Record<string, unknown>;
-    if (validCount(solved) && solved > 0 && validTime(total))
-      stats[d] = { solved, total: Math.floor(total) };
+    const { solved, total, hinted } = raw as Record<string, unknown>;
+    const h = validCount(hinted) && hinted > 0 ? hinted : 0;
+    if (validCount(solved) && validTime(total) && (solved > 0 || h > 0))
+      stats[d] = {
+        solved,
+        total: Math.floor(total),
+        ...(h > 0 ? { hinted: h } : {}),
+      };
   }
   return stats;
 }

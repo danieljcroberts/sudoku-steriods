@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   averageTime,
   deserializeStats,
+  recordHintedStat,
   recordStat,
   serializeStats,
   statsFromLeaderboard,
@@ -25,6 +26,18 @@ describe("solve stats", () => {
     for (const t of [NaN, -1, Infinity]) {
       expect(recordStat(stats, "easy", t)).toBe(stats);
     }
+  });
+
+  it("counts hinted solves apart from the average", () => {
+    let stats = recordStat({}, "easy", 60);
+    stats = recordHintedStat(stats, "easy");
+    stats = recordHintedStat(stats, "hard");
+    expect(stats).toEqual({
+      easy: { solved: 1, total: 60, hinted: 1 },
+      hard: { solved: 0, total: 0, hinted: 1 },
+    });
+    expect(deserializeStats(serializeStats(stats))).toEqual(stats);
+    expect(averageTime(stats.easy)).toBe(60);
   });
 
   it("averages to whole seconds", () => {
