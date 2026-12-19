@@ -2046,6 +2046,47 @@ describe("generating off the main thread", () => {
     expect(app.getState()).toEqual(dailyGame(day));
   });
 
+  it("makes today's daily ahead of time once the next puzzle is ready", async () => {
+    const { generate, calls } = slowGenerator();
+    const day = "2026-12-19"; // a Saturday: hard
+    mountSlow(generate, () => new Date(2026, 11, 19, 10, 30));
+    // The level's next puzzle goes first (the worker does one at a time).
+    expect(calls.map((c) => c.seed)).toEqual([101]);
+    calls[0]!.release();
+    await flush();
+    expect(calls[1]).toMatchObject({
+      difficulty: "hard",
+      seed: dailySeed(day),
+    });
+    calls[1]!.release();
+    await flush();
+    app.playDaily();
+    await flush();
+    expect(app.getState()).toEqual(dailyGame(day));
+    expect(calls).toHaveLength(3); // no second daily, just the next hard one
+    expect(calls[2]).toMatchObject({ difficulty: "hard", seed: 102 });
+    // Replaying it later reuses the same puzzle.
+    app.newGame("easy");
+    calls.find((c) => c.difficulty === "easy")!.release();
+    await flush();
+    expect(app.getState().daily).toBeUndefined();
+    app.playDaily();
+    await flush();
+    expect(app.getState().daily).toBe(day);
+    expect(calls.some((c, i) => i > 2 && c.seed === dailySeed(day))).toBe(
+      false,
+    );
+  });
+
+  it("doesn't make today's daily when it is already solved", async () => {
+    storage.setItem(DAILY_KEY, JSON.stringify({ "2026-12-19": 300 }));
+    const { generate, calls } = slowGenerator();
+    mountSlow(generate, () => new Date(2026, 11, 19, 10, 30));
+    calls[0]!.release();
+    await flush();
+    expect(calls).toHaveLength(1);
+  });
+
   it("checks a daily link against the daily made in the worker", async () => {
     const { generate, calls } = slowGenerator();
     const day = "2026-12-21";

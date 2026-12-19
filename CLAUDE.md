@@ -78,7 +78,7 @@ src/main.ts entry point (mounts the app with window.localStorage)
 ## Generating off the main thread
 
 - `main.ts` passes `mountApp` a `generate` option backed by a Web Worker. With it, "New game" and the daily puzzle are generated in the worker (`launch` in `app.ts`): the old board stays on hold (`.generating`, input/undo/clock paused, "Making a new puzzle…") until it arrives. Any other game starting meanwhile bumps `gameToken`, so a late puzzle is dropped.
-- The next puzzle is made ahead of time, one per difficulty (`prefetch`): for the current game's level after each start and at mount, and for a level as soon as it is picked. So "New game" is usually instant.
+- The next puzzle is made ahead of time, one per difficulty (`prefetch`): for the current game's level after each start and at mount, and for a level as soon as it is picked. So "New game" is usually instant. Once the level's puzzle is ready (the worker does one at a time), today's daily is made too unless it is already solved or on the board (`prefetchDaily`), and kept for replays, so 📅 is instant as well.
 - Without `generate` (most tests) everything stays synchronous, as before. Seed links and the first game on a fresh install still generate synchronously (easy, fast).
 
 ## Sharing

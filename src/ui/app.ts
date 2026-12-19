@@ -25,7 +25,7 @@ import {
   toggleNote,
   fillNotes,
 } from "../core/game";
-import { type Difficulty, DIFFICULTIES } from "../core/generator";
+import { type Difficulty, DIFFICULTIES, type Puzzle } from "../core/generator";
 import {
   canRedo,
   canUndo,
@@ -435,6 +435,8 @@ export function mountApp(
   const generate = options.generate;
   /** Next puzzles made ahead of time (with `generate`), one per difficulty. */
   const ready = new Map<Difficulty, Promise<GameState>>();
+  /** A daily puzzle made ahead of time (with `generate`), so 📅 is instant. */
+  let dailyReady: { day: string; puzzle: Promise<Puzzle> } | null = null;
   /** Name put in challenge links. */
   let playerName = cleanName(safeGet(storage, NAME_KEY) ?? "");
   /** Which link the Share panel shows. */
@@ -1605,7 +1607,7 @@ export function mountApp(
     save();
     saveHistory();
     render();
-    prefetch(state.difficulty);
+    prefetchNext();
     if (state.daily !== undefined && !isComplete(state))
       ensureTicket(state.daily);
   }
@@ -1624,6 +1626,37 @@ export function mountApp(
     next.catch(() => ready.delete(difficulty));
   }
 
+  /**
+   * Make the current level's next puzzle, then (once that is done, as the
+   * worker does one at a time) today's daily if it is still to play.
+   */
+  function prefetchNext(): void {
+    prefetch(state.difficulty);
+    const level = ready.get(state.difficulty);
+    if (level) level.then(prefetchDaily, prefetchDaily);
+  }
+
+  /** Start making today's daily, unless it is solved, on the board or on its way. */
+  function prefetchDaily(): void {
+    const day = today();
+    if (!generate || dailyResults[day] !== undefined || state.daily === day)
+      return;
+    if (dailyReady?.day === day) return;
+    dailyPuzzle(day);
+  }
+
+  /** The day's generated daily puzzle, made once and kept for replays. */
+  function dailyPuzzle(day: string): Promise<Puzzle> {
+    if (dailyReady?.day === day) return dailyReady.puzzle;
+    const puzzle = generate!(dailyDifficulty(day), dailySeed(day));
+    const entry = { day, puzzle };
+    dailyReady = entry;
+    puzzle.catch(() => {
+      if (dailyReady === entry) dailyReady = null;
+    });
+    return puzzle;
+  }
+
   /** A new random game: at once without `generate`, else made ahead/off-thread. */
   function freshGame(difficulty: Difficulty): GameState | Promise<GameState> {
     if (!generate) return newGame(difficulty, nextSeed());
@@ -1635,9 +1668,7 @@ export function mountApp(
   /** Today's daily puzzle (generated off the main thread when possible). */
   function freshDaily(day: string): GameState | Promise<GameState> {
     if (!generate) return dailyGame(day);
-    return generate(dailyDifficulty(day), dailySeed(day)).then((p) =>
-      dailyGameFrom(day, p),
-    );
+    return dailyPuzzle(day).then((p) => dailyGameFrom(day, p));
   }
 
   /** Start the game `request` makes, waiting for it if it is generated. */
@@ -2735,7 +2766,7 @@ export function mountApp(
   save();
   render();
   openSharedFromUrl();
-  prefetch(state.difficulty);
+  prefetchNext();
   if (state.daily !== undefined && !isComplete(state))
     ensureTicket(state.daily);
   void postPending();
