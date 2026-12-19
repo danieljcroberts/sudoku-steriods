@@ -2538,13 +2538,17 @@ describe("online daily leaderboard", () => {
     requests.push(`${init?.method ?? "GET"} ${url}`);
     if (!reachable) throw new TypeError("Failed to fetch");
     const u = new URL(url);
-    const m = /^\/scores\/([\d-]+)(\/ticket)?$/.exec(u.pathname)!;
+    const m = /^\/scores\/([\d-]+)(\/ticket|\/delete)?$/.exec(u.pathname)!;
     const day = m[1]!;
     if (!days.has(day))
       days.set(day, new ScoreDay(day, { key: newKey(), entries: {} }));
     const scores = days.get(day)!;
     const reply = (data: unknown, status = 200) =>
       new Response(JSON.stringify(data), { status });
+    if (m[2] === "/delete") {
+      scores.remove(JSON.parse(init!.body as string).id);
+      return reply({ removed: true });
+    }
     if (m[2]) return reply(await scores.ticket(serverNow));
     if (init?.method === "GET")
       return reply(scores.board(u.searchParams.get("id")));
@@ -2785,6 +2789,28 @@ describe("online daily leaderboard", () => {
     root.querySelector<HTMLInputElement>(".online-optin-box")!.click();
     await vi.waitFor(() => expect(status()).toMatch(/🌐 #1 of 1 today\./));
     expect(panel().hidden).toBe(false);
+  });
+
+  it("removes your entries and turns posting off", async () => {
+    mount();
+    await startDaily();
+    app.setOnlineEnabled(true);
+    playFor(200);
+    solve();
+    await vi.waitFor(() => expect(status()).toMatch(/🌐 #1 of 1 today\./));
+    const id = app.getOnline().id;
+    expect(days.get(MONDAY)!.board(id).you).not.toBeNull();
+    app.openBoard("online");
+    const remove = button(".online-remove");
+    remove.click(); // asks to tap again
+    expect(days.get(MONDAY)!.board(id).you).not.toBeNull();
+    remove.click();
+    await vi.waitFor(() =>
+      expect(onlineStatus()).toMatch(/entries were deleted/),
+    );
+    expect(days.get(MONDAY)!.board(id).you).toBeNull();
+    expect(app.getOnline().enabled).toBe(false);
+    expect(app.getOnline().ranks).toEqual({});
   });
 
   it("keeps a solve made offline and posts it later", async () => {

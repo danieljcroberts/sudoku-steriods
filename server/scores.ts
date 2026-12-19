@@ -187,6 +187,13 @@ export class ScoreDay {
     };
   }
 
+  /** Forget a player's entry (their own request). True if there was one. */
+  remove(id: string): boolean {
+    if (!(id in this.data.entries)) return false;
+    delete this.data.entries[id];
+    return true;
+  }
+
   /** The puzzle most players posted (earliest first on a tie). */
   private puzzle(): string | null {
     const count = new Map<string, { n: number; at: number }>();
