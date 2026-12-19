@@ -57,12 +57,14 @@ describe("nativeStatusBar", () => {
     expect(calls).toEqual([
       ["StatusBar", "setBackgroundColor", { color: "#0f172a" }],
       ["SystemBars", "setStyle", { style: "DARK", bar: "StatusBar" }],
+      ["SystemBars", "setStyle", { style: "DARK", bar: "NavigationBar" }],
     ]);
     calls.length = 0;
     set({ light: "#f4ecd8", dark: "#f4ecd8" });
     expect(calls).toEqual([
       ["StatusBar", "setBackgroundColor", { color: "#f4ecd8" }],
       ["SystemBars", "setStyle", { style: "LIGHT", bar: "StatusBar" }],
+      ["SystemBars", "setStyle", { style: "LIGHT", bar: "NavigationBar" }],
     ]);
   });
 
@@ -80,6 +82,7 @@ describe("nativeStatusBar", () => {
     expect(calls).toEqual([
       ["StatusBar", "setBackgroundColor", { color: "#f8fafc" }],
       ["SystemBars", "setStyle", { style: "LIGHT", bar: "StatusBar" }],
+      ["SystemBars", "setStyle", { style: "LIGHT", bar: "NavigationBar" }],
     ]);
   });
 

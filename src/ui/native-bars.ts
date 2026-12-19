@@ -33,8 +33,8 @@ export type BarColors = { light: string; dark: string };
  *
  * - `StatusBar.setBackgroundColor` (@capacitor/status-bar, added in CI)
  *   colours the bar on Android 14 and older.
- * - `SystemBars.setStyle` (built into Capacitor) picks light or dark status
- *   bar icons (the navigation bar is left to the system).
+ * - `SystemBars.setStyle` (built into Capacitor) picks light or dark icons for
+ *   the status bar and the navigation bar (gesture handle).
  *   On Android 15+ the app is edge-to-edge: the page itself is drawn under
  *   the bars, so the icons are all that needs to match.
  *
@@ -65,10 +65,9 @@ export function nativeStatusBar(
     if (!current) return;
     const color = dark?.matches ? current.dark : current.light;
     send("StatusBar", "setBackgroundColor", { color });
-    send("SystemBars", "setStyle", {
-      style: barStyle(color),
-      bar: "StatusBar",
-    });
+    const style = barStyle(color);
+    send("SystemBars", "setStyle", { style, bar: "StatusBar" });
+    send("SystemBars", "setStyle", { style, bar: "NavigationBar" });
   };
   // "Auto" follows the device: re-apply when it switches light/dark.
   dark?.addEventListener?.("change", apply);
