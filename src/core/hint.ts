@@ -51,21 +51,86 @@ export const TECHNIQUE_NAMES: Record<Technique, string> = {
 };
 
 /**
+ * Short explanations of each technique, shown when a technique name in the
+ * solve message is tapped.
+ */
+export const TECHNIQUE_EXPLAINS: Record<Technique, string> = {
+  nakedSingle:
+    "The only digit left for this cell: every other digit is already ruled out by its row, column or box. Place it.",
+  hiddenSingle:
+    "A digit that fits in only one cell of a row, column or box. The cell may allow other digits too, but this digit has nowhere else in that unit, so it goes there.",
+  lockedCandidates:
+    "If every place for a digit in a box lies in one row or column, that digit must be in that line, so it can be removed from the rest of the line outside the box.",
+  nakedPair:
+    "Two cells in one unit that have the same two candidates. Those two digits must fill those two cells, so neither can go in any other cell of that unit.",
+  hiddenPair:
+    "Two digits that can only go in the same two cells of a unit. Those cells must hold those digits, so their other candidates can be removed.",
+  nakedTriple:
+    "Three cells in one unit whose candidates use only three digits between them. Those digits must fill those three cells, so they can go nowhere else in the unit.",
+  hiddenTriple:
+    "Three digits that can only go in the same three cells of a unit. Those cells must hold those digits, so their other candidates can be removed.",
+  xWing:
+    "A digit that sits in exactly two cells of each of two rows, in the same two columns. Either way the digit goes, those columns take it in those rows, so it can be removed from the rest of the columns.",
+  yWing:
+    "A pivot cell with two candidates, A and B, and two wings that each share one of them: {A,C} and {B,C}. Whichever digit the pivot takes, one wing must be C, so C can be removed from any cell that sees both wings.",
+  swordfish:
+    "An X-wing across three rows: a digit whose places in three rows all fall in the same three columns. Those columns' places for it are then fixed to those rows, so the digit can be removed from the other cells of the columns.",
+  xyzWing:
+    "A pivot cell with candidates A, B and C, and two wings {A,C} and {B,C} that both see it. Whatever happens, C ends up in one of the three cells, so C can be removed from any cell that sees all three.",
+  simpleColouring:
+    "For one digit, paired places in a unit are linked so that if one is not the digit, the other is. Colouring each chain in two alternating colours shows that one colour must be wrong somewhere, or that a cell seeing both colours can't take the digit.",
+  xChain:
+    "A chain of cells for one digit, where each link says that one of its two cells must hold the digit. The links alternate, so whichever way it runs one end holds the digit. Any cell that sees both ends can't have it.",
+  xyChain:
+    "A chain of cells with two candidates each, where neighbours share one candidate. The chain forces its two ends to share a digit, so that digit can be removed from any cell that sees both ends.",
+  forcingChain:
+    "Try a digit in one cell and follow the consequences with simple singles. If that leads to a contradiction (a cell with no digits left, or a digit with nowhere to go in a unit), the digit is ruled out there.",
+};
+
+/** One piece of the solve message's technique note; `technique` makes it a tap target. */
+export type NotePart = { text: string; technique?: Technique };
+
+/**
  * The hardest technique a puzzle needs, for the solve message: "Needed:
  * X-chain." Puzzles beyond the rater (extreme) name the hint-only chains.
- * Takes a puzzle with one solution (a game's givens); returns "" when there
- * is nothing to solve.
+ * Takes a puzzle with one solution (a game's givens); returns no parts when
+ * there is nothing to solve.
  */
-export function techniqueNote(givens: Grid): string {
+export function techniqueParts(givens: Grid): NotePart[] {
   const rating = ratePuzzle(givens);
+  const named = (t: Technique): NotePart => ({
+    text: TECHNIQUE_NAMES[t],
+    technique: t,
+  });
   if (!rating.solved) {
-    return rating.grid.includes(0)
-      ? `Needed: more than an ${TECHNIQUE_NAMES.xChain} (an ${TECHNIQUE_NAMES.xyChain} or ${TECHNIQUE_NAMES.forcingChain}).`
-      : "";
+    if (!rating.grid.includes(0)) return [];
+    return [
+      { text: "Needed: more than an " },
+      named("xChain"),
+      { text: " (an " },
+      named("xyChain"),
+      { text: " or " },
+      named("forcingChain"),
+      { text: ")." },
+    ];
   }
-  if (rating.hardest === null) return "";
+  if (rating.hardest === null) return [];
   const name = TECHNIQUE_NAMES[rating.hardest];
-  return `Needed: ${name[0]!.toUpperCase()}${name.slice(1)}.`;
+  return [
+    { text: "Needed: " },
+    {
+      text: `${name[0]!.toUpperCase()}${name.slice(1)}`,
+      technique: rating.hardest,
+    },
+    { text: "." },
+  ];
+}
+
+/** The plain text of techniqueParts: "Needed: X-chain." */
+export function techniqueNote(givens: Grid): string {
+  return techniqueParts(givens)
+    .map((part) => part.text)
+    .join("");
 }
 
 /**

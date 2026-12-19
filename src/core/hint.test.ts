@@ -12,8 +12,10 @@ import {
   hintFocus,
   hintLevels,
   hintText,
+  TECHNIQUE_EXPLAINS,
   TECHNIQUE_NAMES,
   techniqueNote,
+  techniqueParts,
   unitName,
 } from "./hint";
 import { candidatesOf, type Technique } from "./rater";
@@ -24,6 +26,32 @@ const PAIR =
 
 describe("techniqueNote", () => {
   const puzzle = (pair: string) => parseGrid(pair.split(" ")[0]!);
+
+  it("gives every technique a short explanation", () => {
+    for (const technique of Object.keys(TECHNIQUE_NAMES) as Technique[]) {
+      expect(TECHNIQUE_EXPLAINS[technique]).toMatch(/\w.*\.$/);
+      expect(TECHNIQUE_EXPLAINS[technique].length).toBeLessThan(300);
+    }
+  });
+
+  it("makes the technique name a part that can be tapped", () => {
+    const parts = techniqueParts(puzzle(EXPERT_NEEDS.xChain));
+    expect(parts).toEqual([
+      { text: "Needed: " },
+      { text: "X-chain", technique: "xChain" },
+      { text: "." },
+    ]);
+    expect(parts.map((p) => p.text).join("")).toBe(
+      techniqueNote(puzzle(EXPERT_NEEDS.xChain)),
+    );
+    const beyond = techniqueParts(puzzle(EXTREME_NEEDS.forcingChain));
+    expect(beyond.filter((p) => p.technique).map((p) => p.technique)).toEqual([
+      "xChain",
+      "xyChain",
+      "forcingChain",
+    ]);
+    expect(techniqueParts(parseGrid(EASY_SOLUTION))).toEqual([]);
+  });
 
   it("names the hardest technique the puzzle needs", () => {
     expect(techniqueNote(puzzle(EXPERT_NEEDS.xChain))).toBe("Needed: X-chain.");
