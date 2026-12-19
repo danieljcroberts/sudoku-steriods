@@ -21,7 +21,7 @@ src/core/   pure game logic: no DOM, no window, no localStorage
   solver.ts     bitmask backtracking solver (MRV); countSolutions(limit) for uniqueness checks
   random.ts     seeded PRNG (mulberry32) + shuffle
   rater.ts      ratePuzzle(grid, max?): human-style logic solver (singles .. X-chains), reports the hardest technique needed; candidatesOf / eliminatedCandidatesOf for the Fill button
-  hint.ts       findHint(values, solution): wrong digit first, else the next placement (nextPlacement: the rater's steps plus hint-only XY-chain / forcing chain) and the eliminations before it, else the cell with fewest options; hintText(hint, level) / hintCells
+  hint.ts       findHint(values, solution): wrong digit first, else the next placement (nextPlacement: the rater's steps plus hint-only XY-chain / forcing chain) and the eliminations before it, else the cell with fewest options; hintText(hint, level) / hintCells; techniqueNote(givens) for the solve message
   generator.ts  DIFFICULTIES (beginner..extreme); generatePuzzle(difficulty, seed): full grid, then remove clues while the rater can still solve it; retry until the rating matches
   history.ts    immutable undo/redo History<T> (past / present / future)
   saved-history.ts serializeHistory/deserializeHistory: undo/redo steps saved next to the game (values + packed notes per step)
@@ -134,6 +134,8 @@ Difficulty is the hardest solving technique a puzzle needs (`src/core/rater.ts`,
 - hard: also X-wing, Y-wing, swordfish
 - expert: also XYZ-wing, simple colouring (colour wrap and colour trap, clusters of 4+ cells), X-chains (alternating strong/weak links on one digit, found breadth-first)
 - extreme: needs more than any technique the rater knows. `ratePuzzle` reports `difficulty: null` (unsolved) for these; `rateDifficulty(grid)` turns that into "extreme" for puzzles already known to be unique (shared/pasted puzzles use it too).
+
+The solve message names the hardest technique the puzzle needed ("Needed: X-chain."; extreme: "Needed: more than an X-chain (an XY-chain or forcing chain)."), from `techniqueNote` (`hint.ts`, `TECHNIQUE_NAMES`). The app rates the givens once per puzzle (cached by givens), so it also shows after a reload and on hinted solves.
 
 Every beginner..expert puzzle can be solved by these techniques without guessing, which also proves the solution is unique. Extreme puzzles are dug with `countSolutions` instead (uniqueness only) and kept when the rater gets stuck, about 1 in 3 attempts (~30 ms). The generator digs a random solved grid as far as logic of the chosen level allows, then keeps it only if it actually needs that level (about 1 in 11 attempts for hard, 1 in 6 for expert, so either takes ~150 ms on a desktop). Adding techniques after the hard ones only changes expert/extreme puzzles (and the Sunday daily): beginner..hard generation follows exactly the same path. Saves, leaderboards and stats from before extreme existed keep their old "expert" entries, which covered both. If you add a technique, add it to `STEPS` in order of difficulty and add a fixture puzzle that needs it to `rater.test.ts`.
 

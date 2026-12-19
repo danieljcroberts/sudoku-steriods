@@ -2,6 +2,7 @@ import { CELLS, colOf, type Grid, rowOf, UNITS } from "./board";
 import {
   candidatesOf,
   nextPlacement,
+  ratePuzzle,
   type StepInfo,
   type Technique,
 } from "./rater";
@@ -46,6 +47,24 @@ export const TECHNIQUE_NAMES: Record<Technique, string> = {
   xyChain: "XY-chain",
   forcingChain: "forcing chain",
 };
+
+/**
+ * The hardest technique a puzzle needs, for the solve message: "Needed:
+ * X-chain." Puzzles beyond the rater (extreme) name the hint-only chains.
+ * Takes a puzzle with one solution (a game's givens); returns "" when there
+ * is nothing to solve.
+ */
+export function techniqueNote(givens: Grid): string {
+  const rating = ratePuzzle(givens);
+  if (!rating.solved) {
+    return rating.grid.includes(0)
+      ? `Needed: more than an ${TECHNIQUE_NAMES.xChain} (an ${TECHNIQUE_NAMES.xyChain} or ${TECHNIQUE_NAMES.forcingChain}).`
+      : "";
+  }
+  if (rating.hardest === null) return "";
+  const name = TECHNIQUE_NAMES[rating.hardest];
+  return `Needed: ${name[0]!.toUpperCase()}${name.slice(1)}.`;
+}
 
 /**
  * The hint for a board, or null if it is full and correct. Wrong digits come
