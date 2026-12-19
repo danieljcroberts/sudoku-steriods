@@ -3143,8 +3143,19 @@ export function mountApp(
   document.addEventListener("keydown", onKey);
   /** Leaving the app (switching tabs/apps, locking the phone) pauses it, so
    * the board stays covered until the player is back and taps Resume. */
+  let seenDay = today();
   function onVisibility(): void {
-    if (!document.hidden || paused || !canPause()) return;
+    if (!document.hidden) {
+      // Back on a new day: make that day's daily and refresh the 📅 button.
+      const day = today();
+      if (day !== seenDay) {
+        seenDay = day;
+        prefetchDaily();
+        render();
+      }
+      return;
+    }
+    if (paused || !canPause()) return;
     paused = true;
     message = "";
     render();

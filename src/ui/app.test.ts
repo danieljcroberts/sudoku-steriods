@@ -2492,6 +2492,26 @@ describe("generating off the main thread", () => {
     );
   });
 
+  it("makes the new day's daily when the page is visible after midnight", async () => {
+    const { generate, calls } = slowGenerator();
+    let clock = new Date(2026, 11, 19, 23, 50);
+    mountSlow(generate, () => clock);
+    calls[0]!.release();
+    await flush();
+    calls[1]!.release(); // Saturday's daily
+    await flush();
+    const before = calls.length;
+    clock = new Date(2026, 11, 20, 0, 10);
+    document.dispatchEvent(new Event("visibilitychange"));
+    await flush();
+    // Sunday's daily is made now, so 📅 is instant.
+    expect(calls.length).toBe(before + 1);
+    expect(calls[before]).toMatchObject({
+      difficulty: "expert",
+      seed: dailySeed("2026-12-20"),
+    });
+  });
+
   it("doesn't make today's daily when it is already solved", async () => {
     storage.setItem(DAILY_KEY, JSON.stringify({ "2026-12-19": 300 }));
     const { generate, calls } = slowGenerator();
