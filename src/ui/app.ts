@@ -1533,6 +1533,17 @@ export function mountApp(
     render();
   }
 
+  /** Clear the selection (tapping the selected cell again, or Escape), so
+   * pad digits highlight instead of entering. */
+  function deselect(): void {
+    if (selected === null || paused) return;
+    selected = null;
+    message = "";
+    if (session?.started && session.mode === "coop")
+      session.conn.send({ type: "cursor", cell: -1 });
+    render();
+  }
+
   function describe(i: number, v: number): string {
     if (isGiven(state, i)) return `${v}, given`;
     if (v !== 0) return String(v);
@@ -2700,7 +2711,11 @@ export function mountApp(
 
   grid.addEventListener("click", (e) => {
     const target = (e.target as HTMLElement).closest<HTMLElement>(".cell");
-    if (target?.dataset.index) select(Number(target.dataset.index));
+    if (!target?.dataset.index) return;
+    const i = Number(target.dataset.index);
+    // Tapping the selected cell again deselects it.
+    if (i === selected) deselect();
+    else select(i);
   });
   // Long-pressing a pad digit highlights it (without entering it).
   let pressTimer: ReturnType<typeof setTimeout> | undefined;
@@ -2831,12 +2846,16 @@ export function mountApp(
     )
       return;
     if (e.key === "Escape") {
+      // One thing per press: the pad highlight, a prompt or panel, then
+      // the selected cell.
+      const busy = padHighlight !== 0 || pending !== null || !boardPanel.hidden;
       if (padHighlight !== 0) {
         padHighlight = 0;
         render();
       }
       cancelNewGame();
       setBoardOpen(false);
+      if (!busy) deselect();
       return;
     }
     const mod = e.ctrlKey || e.metaKey;
