@@ -10,7 +10,13 @@ import {
 import { dailyGame, dailySeed } from "../core/daily";
 import { type Difficulty, generatePuzzle } from "../core/generator";
 import type { GenerateFn } from "./generate";
-import { newGame, serializeGame, setCell, toggleNote } from "../core/game";
+import {
+  newGame,
+  notesOf,
+  serializeGame,
+  setCell,
+  toggleNote,
+} from "../core/game";
 import type { SocketLike } from "./live";
 import { Room } from "../../server/room";
 import {
@@ -157,6 +163,31 @@ describe("app", () => {
     );
     expect(cell(2).classList.contains("hint-target")).toBe(true);
     expect(cell(2).classList.contains("selected")).toBe(true);
+  });
+
+  it("fills candidate notes as one undoable step", () => {
+    const status = () => root.querySelector(".status")!.textContent;
+    cell(3).click();
+    key("n");
+    key("9"); // a note the fill will replace (9 is in column 3)
+    key("n");
+    button(".fill-notes").click();
+    const state = app.getState();
+    expect(notesOf(state, 2)).toEqual([1, 2, 4]);
+    expect(notesOf(state, 3)).not.toContain(9);
+    expect(state.notes[0]).toBe(0); // given
+    expect(cell(2).querySelector(".notes")!.textContent).toBe("124");
+    expect(status()).toMatch(/Notes filled in/);
+    // Pressing again changes nothing and isn't another undo step.
+    key("f");
+    expect(app.getState()).toBe(state);
+    expect(status()).toMatch(/already/);
+    // One undo brings back the notes as they were before.
+    button(".undo").click();
+    expect(notesOf(app.getState(), 3)).toEqual([9]);
+    expect(app.getState().notes[2]).toBe(0);
+    button(".redo").click();
+    expect(app.getState().notes).toEqual(state.notes);
   });
 
   it("reports mistakes on check", () => {

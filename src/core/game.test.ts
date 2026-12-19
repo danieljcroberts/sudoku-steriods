@@ -4,6 +4,7 @@ import {
   addTime,
   clearCell,
   deserializeGame,
+  fillNotes,
   formatTime,
   hasProgress,
   isComplete,
@@ -183,5 +184,28 @@ describe("game", () => {
     expect(hasProgress(clearCell(setCell(g, 2, 4), 2))).toBe(false);
     const solved = { ...g, values: [...g.solution] };
     expect(hasProgress(solved)).toBe(false);
+  });
+
+  it("fills every empty cell's notes with its candidates", () => {
+    const g = toggleNote(knownGame(), 3, 9);
+    const filled = fillNotes(g);
+    // Cell 2: row 0 has 5 3 7, column 2 has 8, box 0 has 5 3 6 9 8.
+    expect(notesOf(filled, 2)).toEqual([1, 2, 4]);
+    // An existing note is replaced by the candidates (9 is in column 3).
+    expect(notesOf(filled, 3)).not.toContain(9);
+    expect(notesOf(filled, 3)).toContain(6);
+    // Filled cells get no notes; every candidate list includes the answer.
+    for (let i = 0; i < 81; i++) {
+      if (g.values[i] !== 0) expect(filled.notes[i]).toBe(0);
+      else expect(notesOf(filled, i)).toContain(g.solution[i]);
+    }
+    expect(g.notes[2]).toBe(0); // not mutated
+    expect(fillNotes(filled)).toBe(filled); // nothing left to change
+  });
+
+  it("counts the player's entries when filling notes", () => {
+    const filled = fillNotes(setCell(knownGame(), 2, 4));
+    expect(filled.notes[2]).toBe(0);
+    expect(notesOf(filled, 3)).not.toContain(4); // same row
   });
 });
