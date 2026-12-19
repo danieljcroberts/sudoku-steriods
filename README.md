@@ -20,4 +20,10 @@ npm run build    # static site in dist/
 Keyboard: 1-9 to enter, Backspace/Delete/0 to erase, arrow keys to move, N to toggle notes mode,
 U or Ctrl/Cmd+Z to undo, R, Ctrl/Cmd+Y or Ctrl/Cmd+Shift+Z to redo.
 
+## Deploy
+
+`dist/` is a static site. [.github/workflows/pages.yml](.github/workflows/pages.yml) runs
+`./test.sh` on every push to `main` and publishes `dist/` to GitHub Pages:
+https://danieljcroberts.github.io/sudoku-steriods/
+
 See [CLAUDE.md](CLAUDE.md) for the code layout and conventions.
