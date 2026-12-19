@@ -185,6 +185,8 @@ export const NAME_KEY = "sudoku-steriods:name";
 export const LIVE_KEY = "sudoku-steriods:live";
 /** Undo/redo steps of the saved game, so undo works after a reload. */
 export const HISTORY_KEY = "sudoku-steriods:history";
+/** "1" while the game is paused, so a reload (or a killed app) stays paused. */
+export const PAUSED_KEY = "sudoku-steriods:paused";
 /** Online daily leaderboard: opt-in, player id, start tickets, unsent solve. */
 export const ONLINE_KEY = "sudoku-steriods:online";
 
@@ -253,7 +255,7 @@ interface LiveSession {
 
 export interface AppOptions {
   /** Where the current game and best times are saved. Omit to disable saving. */
-  storage?: Pick<Storage, "getItem" | "setItem">;
+  storage?: Pick<Storage, "getItem" | "setItem" | "removeItem">;
   /** Seed source for new games (injectable for tests). */
   nextSeed?: () => number;
   /**
@@ -508,9 +510,11 @@ export function mountApp(
   let generating = false;
   /**
    * Paused by the player: the clock stops and the board is hidden until they
-   * resume. Not saved, and not offered when solved, generating or live.
+   * resume. Saved under PAUSED_KEY (a reload stays paused); not offered when
+   * solved, generating or live.
    */
-  let paused = false;
+  let paused = safeGet(storage, PAUSED_KEY) === "1" && !isComplete(state);
+  let pausedSaved = paused;
   /** Bumped by every started game, so a late generated one is dropped. */
   let gameToken = 0;
   const generate = options.generate;
@@ -1664,6 +1668,15 @@ export function mountApp(
     undoButton.disabled = !canUndo(history) || done;
     redoButton.disabled = !canRedo(history) || done;
     if (paused && !canPause()) paused = false;
+    if (paused !== pausedSaved) {
+      pausedSaved = paused;
+      try {
+        if (paused) storage?.setItem(PAUSED_KEY, "1");
+        else storage?.removeItem(PAUSED_KEY);
+      } catch {
+        // Not saved: the pause just won't survive a reload.
+      }
+    }
     hintButton.disabled = done || generating || paused;
     applyHintButton.hidden = !(
       hint?.values === state.values &&
