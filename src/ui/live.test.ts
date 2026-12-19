@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LiveConnection, roomUrl, type SocketLike } from "./live";
+import { LIVE_SERVER } from "./live-config";
 
 class FakeSocket implements SocketLike {
   readyState = 0;
@@ -79,5 +80,11 @@ describe("live connection", () => {
     sockets[1]!.drop();
     vi.advanceTimersByTime(60_000);
     expect(sockets).toHaveLength(2);
+  });
+});
+
+describe("LIVE_SERVER", () => {
+  it("is empty or a secure WebSocket URL without a trailing slash", () => {
+    expect(LIVE_SERVER).toMatch(/^(wss:\/\/[a-z0-9.-]+[a-z0-9])?$/);
   });
 });

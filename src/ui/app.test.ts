@@ -21,6 +21,10 @@ import {
   THEME_KEY,
 } from "./app";
 
+// Tests never talk to the real live server: apps get `liveServer` and fake
+// sockets when they need one, and otherwise run with the live modes off.
+vi.mock("./live-config", () => ({ LIVE_SERVER: "" }));
+
 class MemoryStorage {
   data = new Map<string, string>();
   getItem(k: string): string | null {
