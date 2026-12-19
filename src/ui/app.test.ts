@@ -873,6 +873,17 @@ describe("app", () => {
       expect(app.getBestTimes()).toEqual({ easy: 20 });
     });
 
+    it("names the hardest technique the puzzle needed", () => {
+      remount(30);
+      expect(status()).not.toMatch(/Needed/);
+      solve();
+      expect(status()).toMatch(/Needed: (Naked|Hidden) single\./);
+      // Still there after a reload of the solved game.
+      app.destroy();
+      app = mountApp(root, { storage, nextSeed: () => 99 });
+      expect(status()).toMatch(/Needed: (Naked|Hidden) single\./);
+    });
+
     it("doesn't record a solve that used hints", () => {
       storage.setItem(BEST_TIMES_KEY, JSON.stringify({ easy: 100 }));
       remount(9);

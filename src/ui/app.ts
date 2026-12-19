@@ -1,4 +1,11 @@
-import { CELLS, colOf, parseGrid, PEERS, rowOf } from "../core/board";
+import {
+  CELLS,
+  colOf,
+  parseGrid,
+  PEERS,
+  rowOf,
+  serializeGrid,
+} from "../core/board";
 import {
   type Challenge,
   cleanName,
@@ -72,7 +79,13 @@ import {
   type SetupMessage,
   setupMessage,
 } from "../core/live";
-import { findHint, type Hint, hintCells, hintText } from "../core/hint";
+import {
+  findHint,
+  type Hint,
+  hintCells,
+  hintText,
+  techniqueNote,
+} from "../core/hint";
 import {
   deserializeOnline,
   type OnlineBoard,
@@ -430,6 +443,8 @@ export function mountApp(
   let fillMode = parseFillMode(safeGet(storage, FILL_KEY));
   /** What to say about the solve that just happened (empty after a reload). */
   let solvedNote = "";
+  /** techniqueNote for the solved puzzle, cached by its givens. */
+  let technique = { givens: "", note: "" };
   /**
    * Undo/redo history; its present is always `state`. Saved under HISTORY_KEY
    * when its steps change (not on clock ticks), restored if it fits the game.
@@ -1116,6 +1131,15 @@ export function mountApp(
     }
   }
 
+  /** "Needed: X-chain." for the solved puzzle (rated once per puzzle). */
+  function neededTechnique(): string {
+    const givens = serializeGrid(state.givens);
+    if (technique.givens !== givens) {
+      technique = { givens, note: techniqueNote(state.givens) };
+    }
+    return technique.note;
+  }
+
   function renderDailyStats(): void {
     const solved = Object.keys(dailyResults).length;
     dailyBox.hidden = solved === 0;
@@ -1505,6 +1529,7 @@ export function mountApp(
       ? [
           solvedNote || `Solved in ${formatTime(state.elapsed)}! 🎉`,
           onlineNote,
+          neededTechnique(),
           session?.started ? session.result : "",
           challengeResult(state.challenge),
           message,

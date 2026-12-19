@@ -11,6 +11,7 @@ import {
   hintCells,
   hintText,
   TECHNIQUE_NAMES,
+  techniqueNote,
   unitName,
 } from "./hint";
 import { candidatesOf, type Technique } from "./rater";
@@ -18,6 +19,31 @@ import { candidatesOf, type Technique } from "./rater";
 // Needs a naked pair (see rater.test.ts): "puzzle solution".
 const PAIR =
   ".569.....1...236.823.....9.....6..3.....31..4...5....99....5.8..4........27.46... 856917243179423658234658197482769531795231864613584729961375482548192376327846915";
+
+describe("techniqueNote", () => {
+  const puzzle = (pair: string) => parseGrid(pair.split(" ")[0]!);
+
+  it("names the hardest technique the puzzle needs", () => {
+    expect(techniqueNote(puzzle(EXPERT_NEEDS.xChain))).toBe("Needed: X-chain.");
+    expect(techniqueNote(puzzle(EXPERT_NEEDS.xyzWing))).toBe(
+      "Needed: XYZ-wing.",
+    );
+    expect(techniqueNote(puzzle(PAIR))).toBe("Needed: Naked pair.");
+    expect(techniqueNote(parseGrid(EASY_PUZZLE))).toMatch(
+      /^Needed: (Naked|Hidden) single\.$/,
+    );
+  });
+
+  it("points past the rater for extreme puzzles", () => {
+    expect(techniqueNote(puzzle(EXTREME_NEEDS.forcingChain))).toBe(
+      "Needed: more than an X-chain (an XY-chain or forcing chain).",
+    );
+  });
+
+  it("says nothing when there is nothing to solve", () => {
+    expect(techniqueNote(parseGrid(EASY_SOLUTION))).toBe("");
+  });
+});
 
 /** Fill hints until one needs more than a single (or a given technique). */
 function untilPattern(puzzle: string, solution: string, technique?: Technique) {
