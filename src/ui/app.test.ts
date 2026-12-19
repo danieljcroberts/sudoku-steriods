@@ -25,6 +25,7 @@ import type { SocketLike } from "./live";
 import { Room } from "../../server/room";
 import { newKey, ScoreDay } from "../../server/scores";
 import { nextRoomCode, PROTOCOL_VERSION, setupMessage } from "../core/live";
+import { parseReport } from "../core/online-scores";
 import {
   type AppHandle,
   BEST_TIMES_KEY,
@@ -2658,13 +2659,17 @@ describe("online daily leaderboard", () => {
   /** False: every request fails as if offline. */
   let reachable: boolean;
   let requests: string[];
+  /** Ids the fake server counted reports for, as `day|id|reporter`. */
+  let reported: string[];
 
   /** A fake fetch backed by the real score logic (server/scores.ts). */
   const fakeFetch = async (url: string, init?: RequestInit) => {
     requests.push(`${init?.method ?? "GET"} ${url}`);
     if (!reachable) throw new TypeError("Failed to fetch");
     const u = new URL(url);
-    const m = /^\/scores\/([\d-]+)(\/ticket|\/delete)?$/.exec(u.pathname)!;
+    const m = /^\/scores\/([\d-]+)(\/ticket|\/delete|\/report)?$/.exec(
+      u.pathname,
+    )!;
     const day = m[1]!;
     if (!days.has(day))
       days.set(day, new ScoreDay(day, { key: newKey(), entries: {} }));
@@ -2674,6 +2679,15 @@ describe("online daily leaderboard", () => {
     if (m[2] === "/delete") {
       scores.remove(JSON.parse(init!.body as string).id);
       return reply({ removed: true });
+    }
+    if (m[2] === "/report") {
+      const report = parseReport(JSON.parse(init!.body as string));
+      if (!report) return reply({ error: "Bad report" }, 400);
+      const targets = scores.reported(report);
+      if (targets.length === 0)
+        return reply({ error: "Not on the board" }, 404);
+      for (const t of targets) reported.push(`${day}|${t.id}|${report.id}`);
+      return reply({ reported: true });
     }
     if (m[2]) return reply(await scores.ticket(serverNow));
     if (init?.method === "GET")
@@ -2723,8 +2737,13 @@ describe("online daily leaderboard", () => {
   const status = () => root.querySelector(".status")!.textContent;
   const panel = () => root.querySelector<HTMLElement>(".leaderboard")!;
   const onlineStatus = () => root.querySelector(".online-status")!.textContent;
+  /** The 🌐 rows' text, without their report buttons. */
   const rows = () =>
-    [...root.querySelectorAll(".online-list li")].map((r) => r.textContent);
+    [...root.querySelectorAll(".online-list li")].map((r) => {
+      const copy = r.cloneNode(true) as HTMLElement;
+      copy.querySelector(".online-report")?.remove();
+      return copy.textContent;
+    });
 
   async function startDaily(): Promise<void> {
     button(".daily-button").click();
@@ -2738,6 +2757,83 @@ describe("online daily leaderboard", () => {
     days = new Map();
     reachable = true;
     requests = [];
+    reported = [];
+  });
+
+  it("reports a name from the board, once per player", async () => {
+    const ticket = await fakeFetch(
+      `https://live.test/scores/${MONDAY}/ticket`,
+      {
+        method: "POST",
+      },
+    ).then((r) => r.json());
+    mount();
+    await startDaily();
+    serverNow += 600_000;
+    const solved = (id: string, name: string, seconds: number) =>
+      days.get(MONDAY)!.submit(
+        {
+          id,
+          name,
+          seconds,
+          puzzle: app.getState().givens.join(""),
+          values: app.getState().solution.join(""),
+          ticket,
+        },
+        serverNow,
+      );
+    await solved("zzzz9999", "Rude", 100);
+    await solved("yyyy8888", "", 200);
+    app.setOnlineEnabled(true);
+    playFor(300);
+    solve();
+    await vi.waitFor(() => expect(status()).toMatch(/🌐 #3 of 3 today\./));
+    app.openBoard("online");
+    await vi.waitFor(() =>
+      expect(rows()).toEqual([
+        "#11:40Rude",
+        "#23:20Anonymous",
+        "#35:00Anonymous (you)",
+      ]),
+    );
+    // Only named rows of other players can be reported.
+    const reportButtons = () => [
+      ...root.querySelectorAll<HTMLButtonElement>(".online-report"),
+    ];
+    expect(reportButtons()).toHaveLength(1);
+    const report = () => reportButtons()[0]!;
+    expect(report().textContent).toBe("⚑");
+    expect(report().getAttribute("aria-label")).toBe("Report this name: Rude");
+    report().click(); // asks to tap again
+    expect(report().textContent).toBe("Report?");
+    expect(reported).toEqual([]);
+    report().click();
+    await vi.waitFor(() => expect(report().textContent).toBe("Reported"));
+    expect(report().disabled).toBe(true);
+    const id = app.getOnline().id;
+    expect(reported).toEqual([`${MONDAY}|zzzz9999|${id}`]);
+
+    // Offline: the button offers a retry.
+    mount();
+    app.openBoard("online");
+    await vi.waitFor(() => expect(reportButtons()).toHaveLength(1));
+    reachable = false;
+    report().click();
+    report().click();
+    await vi.waitFor(() => expect(report().textContent).toBe("⚑ Retry"));
+    reachable = true;
+    report().click();
+    await vi.waitFor(() => expect(report().textContent).toBe("Reported"));
+    expect(reported).toHaveLength(2);
+
+    // A row that left the board meanwhile.
+    mount();
+    app.openBoard("online");
+    await vi.waitFor(() => expect(reportButtons()).toHaveLength(1));
+    days.get(MONDAY)!.remove("zzzz9999");
+    report().click();
+    report().click();
+    await vi.waitFor(() => expect(report().textContent).toBe("Gone"));
   });
 
   it("is hidden without a live server", () => {

@@ -65,6 +65,9 @@ JSON bodies; shapes in `src/core/online-scores.ts`):
 - `POST /scores/<YYYY-MM-DD>`: `{ id, name, seconds, puzzle, values, ticket }`
   returns `{ rank, total }` or `{ error }` with a 4xx status.
 - `GET /scores/<YYYY-MM-DD>?id=<player id>`: `{ top, total, you }`.
+- `POST /scores/<YYYY-MM-DD>/report`: `{ id, name, seconds }` (the reporter's
+  id and the row's shown name and time) returns `{ reported: true }`, or 404
+  when no such row is on the board's top 50.
 
 Each day is its own `ScoreBoard` Durable Object (added by the `v2`
 migration in `wrangler.toml`, applied by the next `wrangler deploy`). It
@@ -84,6 +87,28 @@ migration), logic in `moderation.ts`:
   case, spaces, punctuation, accents and look-alikes (`b.4.d` matches `bad`).
   It matches inside words too, so prefer longer words to avoid hiding
   innocent names.
+
+## Reported names
+
+Players can flag a name with the ⚑ button on the 🌐 tab (any day it can
+show). The worker counts one report per reporting player id for each
+reported id (in the `Moderation` object, logic in `reports.ts`), so instead
+of reading every day's list, check the most reported names:
+
+```sh
+curl -H "$H" $S/admin/reports
+# -> [{ "id", "name", "reports", "days", "last", "hidden", "banned" }, ...]
+```
+
+Hide or ban the id as below, then clear its reports (new reports start a
+fresh count):
+
+```sh
+curl -H "$H" -d '{"clear":["<player id>"]}' $S/admin/reports
+```
+
+Reports never hide anything by themselves, and ids are made by the app, so
+a count can be inflated by someone determined.
 
 ## Removing cheaters' times
 

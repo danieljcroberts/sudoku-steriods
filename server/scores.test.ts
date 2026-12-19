@@ -300,4 +300,30 @@ describe("ScoreDay.remove", () => {
     expect(scores.remove("a".repeat(16))).toBe(false);
     expect(scores.board(null).top.map((r) => r.seconds)).toEqual([700]);
   });
+
+  it("finds the entries a report points at by shown name and time", async () => {
+    const s = day();
+    await post(s, "aaaa1111", 300, { name: "Rude" });
+    await post(s, "bbbb2222", 400, { name: "B a d guy" });
+    await post(s, "cccc3333", 300, { name: "Rude" });
+    await post(s, "dddd4444", 500, { name: "Dan" });
+    const report = { id: "dddd4444", name: "Rude", seconds: 300 };
+    // Two players with the same name and time: both are reported.
+    expect(s.reported(report)).toEqual([
+      { id: "aaaa1111", name: "Rude" },
+      { id: "cccc3333", name: "Rude" },
+    ]);
+    // Never yourself.
+    expect(s.reported({ ...report, id: "aaaa1111" })).toEqual([
+      { id: "cccc3333", name: "Rude" },
+    ]);
+    expect(s.reported({ ...report, seconds: 301 })).toEqual([]);
+    // A filtered name shows as Anonymous, so it can't be matched any more.
+    const mod = { hidden: [], words: ["bad"], banned: ["cccc3333"] };
+    const bad = { id: "dddd4444", name: "B a d guy", seconds: 400 };
+    expect(s.reported(bad)).toEqual([{ id: "bbbb2222", name: "B a d guy" }]);
+    expect(s.reported(bad, mod)).toEqual([]);
+    // Banned entries aren't on the board.
+    expect(s.reported(report, mod)).toEqual([{ id: "aaaa1111", name: "Rude" }]);
+  });
 });

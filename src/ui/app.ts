@@ -104,6 +104,7 @@ import {
   ONLINE_PAST_DAYS,
   ONLINE_TOP,
   onlineName,
+  reportable,
   type SubmitResult,
   pruneTickets,
   scoresBase,
@@ -568,6 +569,14 @@ export function mountApp(
   let onlineBack = 0;
   /** Posting the pending solve right now. */
   let posting = false;
+  /**
+   * Report buttons on the 🌐 rows, by `reportKey`: "armed" asks to tap again;
+   * the rest say how sending went. Kept until the app reloads.
+   */
+  const reports = new Map<
+    string,
+    "armed" | "sending" | "done" | "gone" | "failed"
+  >();
   /** What happened to the daily solve online, added to the solve message. */
   let onlineNote = "";
 
@@ -1431,6 +1440,7 @@ export function mountApp(
     boardButton.setAttribute("aria-expanded", String(open));
     if (open) {
       onlineBack = 0;
+      for (const [k, v] of reports) if (v === "armed") reports.delete(k);
       // A daily puzzle opens on the online board.
       showTab(
         tab ??
@@ -1611,11 +1621,57 @@ export function mountApp(
     return failed.size === 0;
   }
 
+  const reportKey = (day: string, name: string, seconds: number) =>
+    `${day}|${seconds}|${name}`;
+
+  /**
+   * Flag a name on `day`'s board: the first tap arms the row's button, the
+   * second sends it (the server counts one report per player per name).
+   */
+  async function reportOnline(
+    day: string,
+    name: string,
+    seconds: number,
+  ): Promise<void> {
+    const key = reportKey(day, name, seconds);
+    const was = reports.get(key);
+    if (!scores || was === "sending" || was === "done" || was === "gone")
+      return;
+    if (was !== "armed") {
+      for (const [k, v] of reports) if (v === "armed") reports.delete(k);
+      reports.set(key, "armed");
+      renderOnline();
+      return;
+    }
+    if (!online.id) {
+      online = { ...online, id: newPlayerId(random) };
+      saveOnline();
+    }
+    reports.set(key, "sending");
+    renderOnline();
+    const out = await scores.report(day, { id: online.id, name, seconds });
+    reports.set(
+      key,
+      out === "ok" ? "done" : out === "gone" ? "gone" : "failed",
+    );
+    renderOnline();
+  }
+
+  const REPORT_LABELS = {
+    none: ["⚑", "Report this name"],
+    armed: ["Report?", "Tap again to report this name to the owner"],
+    sending: ["…", "Reporting…"],
+    done: ["Reported", "Thanks: the owner will check this name"],
+    gone: ["Gone", "This entry isn't on the board any more"],
+    failed: ["⚑ Retry", "Couldn't reach the server: tap to try again"],
+  } as const;
+
   function onlineRow(
     rank: number,
     name: string,
     seconds: number,
     you: boolean,
+    day: string,
   ) {
     const row = el("li", "leaderboard-entry online-entry");
     if (you) row.classList.add("you");
@@ -1624,6 +1680,22 @@ export function mountApp(
       el("span", "leaderboard-time", formatTime(seconds)),
       el("span", "online-player", you ? `${name} (you)` : name),
     );
+    if (!you && reportable(name)) {
+      const key = reportKey(day, name, seconds);
+      const state = reports.get(key) ?? "none";
+      const [text, title] = REPORT_LABELS[state];
+      const report = el("button", `online-report ${state}`, text);
+      report.type = "button";
+      report.title = title;
+      report.setAttribute("aria-label", `${title}: ${name}`);
+      report.disabled =
+        state === "sending" || state === "done" || state === "gone";
+      report.addEventListener("click", () => {
+        if (state === "failed") reports.set(key, "armed");
+        void reportOnline(day, name, seconds);
+      });
+      row.append(report);
+    }
     return row;
   }
 
@@ -1647,11 +1719,13 @@ export function mountApp(
     const board = onlineBoards.get(day) ?? null;
     const you = board?.you ?? null;
     const rows = (board?.top ?? []).map((r, i) =>
-      onlineRow(i + 1, r.name, r.seconds, you?.rank === i + 1),
+      onlineRow(i + 1, r.name, r.seconds, you?.rank === i + 1, day),
     );
     if (you && you.rank > ONLINE_TOP) {
       rows.push(el("li", "online-gap", "…"));
-      rows.push(onlineRow(you.rank, onlineName(playerName), you.seconds, true));
+      rows.push(
+        onlineRow(you.rank, onlineName(playerName), you.seconds, true, day),
+      );
     }
     onlineList.replaceChildren(...rows);
     onlineList.hidden = rows.length === 0;

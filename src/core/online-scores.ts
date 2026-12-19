@@ -14,6 +14,8 @@ import { isPlayerId } from "./live";
  * - POST /scores/<day>   Submission -> SubmitResult (or { error })
  * - GET  /scores/<day>?id=<id>      -> OnlineBoard (also for the last
  *                                       ONLINE_PAST_DAYS days)
+ * - POST /scores/<day>/report Report -> { reported } (flag a name on a
+ *                                       board the app can show)
  */
 
 /** Entries returned by GET /scores/<day>. */
@@ -64,6 +66,18 @@ export interface OnlineBoard {
   you: { rank: number; seconds: number } | null;
 }
 
+/**
+ * A player flagging a name on a day's board. The board doesn't show player
+ * ids, so the row is named by what it shows (name and time); the server
+ * finds the entry and counts one report per reporter `id`.
+ */
+export interface Report {
+  /** The reporter's own player id. */
+  id: string;
+  name: string;
+  seconds: number;
+}
+
 /** The name to post: the cleaned name box, or "Anonymous". */
 export function onlineName(name: string): string {
   return cleanName(name) || ANONYMOUS;
@@ -110,6 +124,24 @@ export function parseSubmission(raw: unknown): Submission | null {
   if (typeof puzzle !== "string" || !PUZZLE_RE.test(puzzle)) return null;
   if (typeof values !== "string" || !SOLVED_RE.test(values)) return null;
   return { id, name: onlineName(name), seconds, puzzle, values, ticket };
+}
+
+/**
+ * A clean report, or null if `raw` isn't one. "Anonymous" rows have no name
+ * to report.
+ */
+export function parseReport(raw: unknown): Report | null {
+  if (!isObject(raw)) return null;
+  const { id, name, seconds } = raw;
+  if (!isPlayerId(id) || typeof name !== "string") return null;
+  if (!isInt(seconds, 0, MAX_ONLINE_SECONDS)) return null;
+  if (name !== cleanName(name) || onlineName(name) === ANONYMOUS) return null;
+  return { id, name, seconds };
+}
+
+/** True for a row whose name can be reported (anything but "Anonymous"). */
+export function reportable(name: string): boolean {
+  return onlineName(name) !== ANONYMOUS;
 }
 
 export function parseSubmitResult(raw: unknown): SubmitResult | null {

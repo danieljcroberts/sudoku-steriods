@@ -5,6 +5,7 @@ import {
   ONLINE_PAST_DAYS,
   ONLINE_TOP,
   parseSubmission,
+  type Report,
   type SubmitResult,
   type Ticket,
 } from "../src/core/online-scores";
@@ -261,6 +262,26 @@ export class ScoreDay {
       total: board.length,
       you: at < 0 ? null : { rank: at + 1, seconds: board[at]![1].seconds },
     };
+  }
+
+  /**
+   * The entries a report points at: rows of the shown top ONLINE_TOP whose
+   * shown name and time match (normally one; never the reporter's own), with
+   * the name as posted.
+   */
+  reported(
+    report: Report,
+    mod: ModerationData = NO_MODERATION,
+  ): { id: string; name: string }[] {
+    return this.ranked(mod)
+      .slice(0, ONLINE_TOP)
+      .filter(
+        ([id, e]) =>
+          id !== report.id &&
+          e.seconds === report.seconds &&
+          shownName(id, e.name, mod) === report.name,
+      )
+      .map(([id, e]) => ({ id, name: e.name }));
   }
 
   /**
