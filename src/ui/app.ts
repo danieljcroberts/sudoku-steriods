@@ -90,6 +90,7 @@ import {
   techniqueNote,
 } from "../core/hint";
 import {
+  bestRank,
   deserializeOnline,
   type OnlineBoard,
   type OnlineSettings,
@@ -98,6 +99,7 @@ import {
   onlineName,
   pruneTickets,
   scoresBase,
+  recordRank,
   serializeOnline,
 } from "../core/online-scores";
 import { randomSeed } from "../core/random";
@@ -1171,6 +1173,12 @@ export function mountApp(
       boardStat("Streak", String(dailyStreak(dailyResults, today()))),
       boardStat("Best streak", String(longestStreak(dailyResults))),
     );
+    const best = bestRank(online.ranks);
+    if (best) {
+      const stat = boardStat("Best online", `#${best.rank} of ${best.total}`);
+      stat.title = `🌐 ${shortDay(best.day)}`;
+      dailyStats.append(stat);
+    }
   }
 
   function boardStat(label: string, value: string): HTMLElement {
@@ -1328,6 +1336,8 @@ export function mountApp(
         onlineNote = "🌐 Offline: your time will be posted when you're back.";
     } else {
       online = { ...online, pending: null };
+      if (outcome.kind === "ok")
+        online = recordRank(online, pending.day, outcome.result);
       saveOnline();
       if (shown)
         onlineNote =
@@ -1351,6 +1361,18 @@ export function mountApp(
     renderOnline();
     const board = await scores.board(day, online.id);
     if (board) onlineBoards.set(day, board);
+    if (board?.you) {
+      // Keep the saved place current as more players post.
+      const ranked = recordRank(online, day, {
+        rank: board.you.rank,
+        total: board.total,
+      });
+      if (ranked !== online) {
+        online = ranked;
+        saveOnline();
+        renderDailyStats();
+      }
+    }
     // Moved to another day meanwhile: that day's load updates the view.
     if (onlineDay() !== day) return;
     onlineLoad = board ? "idle" : "failed";
@@ -1420,11 +1442,15 @@ export function mountApp(
     }
     onlineList.replaceChildren(...rows);
     onlineList.hidden = rows.length === 0;
+    const saved = online.ranks[day];
+    const savedNote = saved
+      ? ` Your place when last seen: #${saved.rank} of ${saved.total}.`
+      : "";
     onlineStatus.textContent =
       onlineLoad === "loading" && !board
-        ? "Loading…"
+        ? `Loading…${savedNote}`
         : onlineLoad === "failed"
-          ? "Couldn't reach the online board. Check your connection."
+          ? `Couldn't reach the online board. Check your connection.${savedNote}`
           : !board || board.total === 0
             ? past
               ? `No times${on}.`

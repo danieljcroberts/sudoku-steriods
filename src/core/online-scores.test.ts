@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { EASY_PUZZLE, EASY_SOLUTION } from "./fixtures";
+import { addDays } from "./daily";
 import {
+  bestRank,
   defaultOnline,
   deserializeOnline,
+  KEEP_RANKS,
   ONLINE_TOP,
   onlineName,
   parseOnlineBoard,
@@ -10,6 +13,7 @@ import {
   parseSubmitResult,
   parseTicket,
   pruneTickets,
+  recordRank,
   scoresBase,
   scoresUrl,
   serializeOnline,
@@ -94,8 +98,12 @@ describe("online scores", () => {
       id: "aaaa1111",
       tickets: { "2026-12-19": ticket },
       pending: { day: "2026-12-19", submission: { ...sub, name: "Dan" } },
+      ranks: { "2026-12-18": { rank: 3, total: 40 } },
     };
     expect(deserializeOnline(serializeOnline(settings))).toEqual(settings);
+    // Saves from before ranks existed still load.
+    const { ranks: _, ...old } = settings;
+    expect(deserializeOnline(JSON.stringify(old)).ranks).toEqual({});
     expect(deserializeOnline(null)).toEqual(defaultOnline());
     expect(deserializeOnline("{bad")).toEqual(defaultOnline());
     expect(
@@ -105,6 +113,10 @@ describe("online scores", () => {
           id: "!",
           tickets: { nope: ticket, "2026-12-18": { t: "x" } },
           pending: { day: "2026-12-19", submission: {} },
+          ranks: {
+            nope: { rank: 1, total: 1 },
+            "2026-12-18": { rank: 5, total: 2 },
+          },
         }),
       ),
     ).toEqual(defaultOnline());
@@ -123,5 +135,35 @@ describe("online scores", () => {
       "2026-12-16",
       "2026-12-19",
     ]);
+  });
+
+  it("saves your place per day and finds the best one", () => {
+    const s0 = defaultOnline();
+    const s1 = recordRank(s0, "2026-12-18", { rank: 4, total: 10 });
+    expect(s1.ranks).toEqual({ "2026-12-18": { rank: 4, total: 10 } });
+    expect(s0.ranks).toEqual({});
+    expect(recordRank(s1, "2026-12-18", { rank: 4, total: 10 })).toBe(s1);
+    const s2 = recordRank(s1, "2026-12-18", { rank: 5, total: 12 });
+    expect(s2.ranks["2026-12-18"]).toEqual({ rank: 5, total: 12 });
+    const s3 = recordRank(s2, "2026-12-19", { rank: 2, total: 3 });
+    expect(bestRank(s3.ranks)).toEqual({
+      day: "2026-12-19",
+      rank: 2,
+      total: 3,
+    });
+    // Ties go to the latest day.
+    const s4 = recordRank(s3, "2026-12-10", { rank: 2, total: 99 });
+    expect(bestRank(s4.ranks)!.day).toBe("2026-12-19");
+    expect(bestRank({})).toBeNull();
+  });
+
+  it("keeps only the newest KEEP_RANKS days", () => {
+    let s = defaultOnline();
+    for (let i = 0; i <= KEEP_RANKS; i++)
+      s = recordRank(s, addDays("2025-01-01", i), { rank: 1, total: 1 });
+    const kept = Object.keys(s.ranks);
+    expect(kept).toHaveLength(KEEP_RANKS);
+    expect(kept).not.toContain("2025-01-01");
+    expect(kept).toContain(addDays("2025-01-01", KEEP_RANKS));
   });
 });
