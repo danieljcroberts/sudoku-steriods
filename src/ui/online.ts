@@ -76,6 +76,12 @@ export class OnlineScores {
     };
   }
 
+  /** Ask the server to forget `id`'s entry for `day`. True when it's gone. */
+  async remove(day: string, id: string): Promise<boolean> {
+    const r = await this.call(scoresUrl(this.base, day, "/delete"), { id });
+    return r?.status === 200;
+  }
+
   async board(day: string, id: string): Promise<OnlineBoard | null> {
     const q = id ? `?id=${encodeURIComponent(id)}` : "";
     const r = await this.call(scoresUrl(this.base, day, q));

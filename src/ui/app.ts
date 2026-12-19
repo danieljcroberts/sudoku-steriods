@@ -98,6 +98,7 @@ import {
   ONLINE_PAST_DAYS,
   ONLINE_TOP,
   onlineName,
+  type SubmitResult,
   pruneTickets,
   scoresBase,
   recordRank,
@@ -370,6 +371,12 @@ export interface AppHandle {
    * after solving today's daily posts that solve.
    */
   setOnlineEnabled(on: boolean): void;
+  /**
+   * Ask the server to delete all your entries on the online board (recent
+   * days and every day you have a saved place for) and turn posting off.
+   * Resolves true when every day was cleared; otherwise try again.
+   */
+  removeOnlineEntries(): Promise<boolean>;
   /** Open the 🏆 panel on a tab. */
   openBoard(tab: BoardTab): void;
   /** Link that opens the current puzzle. */
@@ -627,6 +634,10 @@ export function mountApp(
   const onlineList = el("ol", "leaderboard-list online-list");
   const onlineRefresh = el("button", "online-refresh", "Refresh");
   onlineRefresh.type = "button";
+  const onlineRemove = el("button", "online-remove", "Remove my entries");
+  onlineRemove.type = "button";
+  onlineRemove.title =
+    "Delete everything you posted to the online board and stop posting";
   onlineBox.append(
     optInLabel,
     onlineNameLabel,
@@ -635,6 +646,7 @@ export function mountApp(
     onlineStatus,
     onlineList,
     onlineRefresh,
+    onlineRemove,
   );
   const boardStats = el("dl", "leaderboard-stats");
   const boardList = el("ol", "leaderboard-list");
@@ -1405,6 +1417,31 @@ export function mountApp(
     render();
   }
 
+  async function removeOnlineEntries(): Promise<boolean> {
+    if (!scores || !online.id) return true;
+    const id = online.id;
+    const days = new Set(Object.keys(online.ranks));
+    if (online.pending) days.add(online.pending.day);
+    for (let i = 0; i <= ONLINE_PAST_DAYS + 3; i++)
+      days.add(addDays(today(), -i));
+    const failed = new Set<string>();
+    await Promise.all(
+      [...days].map(async (day) => {
+        if (!(await scores.remove(day, id))) failed.add(day);
+      }),
+    );
+    const ranks: Record<string, SubmitResult> = {};
+    for (const day of failed) {
+      const r = online.ranks[day];
+      if (r) ranks[day] = r;
+    }
+    online = { ...online, enabled: false, pending: null, ranks };
+    saveOnline();
+    onlineBoards.clear();
+    render();
+    return failed.size === 0;
+  }
+
   function onlineRow(
     rank: number,
     name: string,
@@ -1424,6 +1461,7 @@ export function mountApp(
   function renderOnline(): void {
     if (boardTab !== "online") return;
     optIn.checked = online.enabled;
+    onlineRemove.hidden = !online.id;
     if (document.activeElement !== onlineNameInput)
       onlineNameInput.value = playerName;
     const day = onlineDay();
@@ -3017,6 +3055,26 @@ export function mountApp(
     setName(onlineNameInput.value),
   );
   onlineRefresh.addEventListener("click", () => void loadOnline());
+  let removeArmed = false;
+  const disarmRemove = () => {
+    removeArmed = false;
+    onlineRemove.textContent = "Remove my entries";
+  };
+  onlineRemove.addEventListener("click", () => {
+    if (!removeArmed) {
+      removeArmed = true;
+      onlineRemove.textContent = "Tap again to delete all my entries";
+      return;
+    }
+    disarmRemove();
+    onlineRemove.disabled = true;
+    void removeOnlineEntries().then((ok) => {
+      onlineRemove.disabled = false;
+      onlineStatus.textContent = ok
+        ? "Your entries were deleted and posting is off."
+        : "Couldn't reach the server for every day. Posting is off; try Remove again when you're online.";
+    });
+  });
   onlinePrev.addEventListener("click", () => stepOnlineDay(-1));
   onlineNext.addEventListener("click", () => stepOnlineDay(1));
   fillSelect.addEventListener("change", () =>
@@ -3160,6 +3218,7 @@ export function mountApp(
     getDailyResults: () => dailyResults,
     getOnline: () => online,
     setOnlineEnabled,
+    removeOnlineEntries,
     openBoard: (tab) => {
       setShareOpen(false);
       setBoardOpen(true, tab);

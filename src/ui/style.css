@@ -849,6 +849,7 @@ body {
   color: var(--muted);
 }
 
+.online-remove,
 .online-refresh {
   align-self: flex-start;
   font-size: 0.85rem;

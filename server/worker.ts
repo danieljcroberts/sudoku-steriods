@@ -28,6 +28,7 @@ interface DurableObjectStorage {
   get<T>(key: string): Promise<T | undefined>;
   list<T>(options: { prefix: string }): Promise<Map<string, T>>;
   put(key: string, value: unknown): Promise<void>;
+  delete(key: string): Promise<boolean>;
   deleteAll(): Promise<void>;
   setAlarm(time: number): Promise<void>;
 }
@@ -83,13 +84,18 @@ function json(data: unknown, status = 200): Response {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
-    const score = /^\/scores\/(\d{4}-\d{2}-\d{2})(\/ticket)?$/.exec(
+    const score = /^\/scores\/(\d{4}-\d{2}-\d{2})(\/ticket|\/delete)?$/.exec(
       url.pathname,
     );
     if (score) {
       if (request.method === "OPTIONS")
         return new Response(null, { status: 204, headers: CORS });
       const day = score[1]!;
+      // Deleting your own entries works for any day, however old.
+      if (score[2] === "/delete") {
+        if (!isDay(day)) return json({ error: "Not a day" }, 400);
+        return env.SCORES.get(env.SCORES.idFromName(day)).fetch(request);
+      }
       const open =
         request.method === "GET" && !score[2] ? dayViewable : dayInRange;
       if (!isDay(day) || !open(day, Date.now()))
@@ -320,6 +326,20 @@ export class ScoreBoard {
       this.load(day!),
     );
     if (kind === "admin") return json(scores.entries(await this.moderation()));
+    if (ticket === "delete") {
+      if (request.method !== "POST") return json({ error: "Use POST" }, 405);
+      const text = await request.text();
+      let id: unknown;
+      try {
+        id = (JSON.parse(text) as { id?: unknown } | null)?.id;
+      } catch {
+        return json({ error: "Bad JSON" }, 400);
+      }
+      if (text.length > MAX_BODY || !isPlayerId(id))
+        return json({ error: "Bad player id" }, 400);
+      if (scores.remove(id)) await this.state.storage.delete(`e:${id}`);
+      return json({ removed: true });
+    }
     if (ticket === "ticket") {
       if (request.method !== "POST") return json({ error: "Use POST" }, 405);
       if (!this.keySaved) {

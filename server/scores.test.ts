@@ -241,3 +241,14 @@ describe("ScoreDay", () => {
     ]);
   });
 });
+
+describe("ScoreDay.remove", () => {
+  it("forgets only that player's entry", async () => {
+    const scores = day();
+    await post(scores, "a".repeat(16), 600);
+    await post(scores, "b".repeat(16), 700);
+    expect(scores.remove("a".repeat(16))).toBe(true);
+    expect(scores.remove("a".repeat(16))).toBe(false);
+    expect(scores.board(null).top.map((r) => r.seconds)).toEqual([700]);
+  });
+});
