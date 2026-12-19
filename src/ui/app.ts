@@ -86,6 +86,8 @@ import {
 } from "../core/records";
 import {
   challengeQuery,
+  dailyToClaim,
+  matchDaily,
   gameFromPuzzle,
   gameFromSource,
   parsePuzzleInput,
@@ -1754,7 +1756,9 @@ export function mountApp(
       return isComplete(state)
         ? `Challenge a friend to beat your ${formatTime(state.elapsed)} on this puzzle.`
         : "Race a friend on this puzzle: each of you plays on your own clock. Solve it first to put your time in the link.";
-    return "Link to this puzzle.";
+    return state.daily !== undefined
+      ? "Link to this daily puzzle: it counts as your friend's daily too."
+      : "Link to this puzzle.";
   }
 
   function renderShare(): void {
@@ -1825,6 +1829,8 @@ export function mountApp(
 
   /** Open a shared puzzle; returns an error message or null. */
   function openSource(source: PuzzleSource): string | null {
+    const day = dailyToClaim(source, today());
+    if (day !== null) return openDailyLink(source, day);
     let next: GameState;
     try {
       next = gameFromSource(source);
@@ -1853,6 +1859,56 @@ export function mountApp(
           ? `Take on ${who ? `${who}'s` : "the"} ${next.difficulty} challenge?`
           : `Play the shared ${next.difficulty} puzzle?`,
       start: () => next,
+    });
+    return null;
+  }
+
+  /**
+   * Open a link to `day`'s daily: it counts as the player's own daily once
+   * its grid is checked against the real daily (generated here, off the main
+   * thread when possible); a grid that doesn't match plays as a shared one.
+   */
+  function openDailyLink(source: PuzzleSource, day: string): string | null {
+    let shared: GameState | null = null;
+    if (source.kind !== "daily") {
+      try {
+        shared = gameFromSource(source);
+      } catch (e) {
+        return errorText(e);
+      }
+    }
+    if (state.daily === day && (!shared || samePuzzle(shared, state))) {
+      if (source.challenge) attachChallenge(source.challenge);
+      else {
+        message = "You're already playing this daily puzzle.";
+        render();
+      }
+      return null;
+    }
+    const difficulty = dailyDifficulty(day);
+    const when = day === today() ? "today's" : `the ${shortDay(day)}`;
+    const who = source.challenge?.name;
+    const done = dailyResults[day];
+    requestGame({
+      question: source.challenge
+        ? `Take on ${who ? `${who}'s` : "the"} daily challenge (${shortDay(day)}, ${difficulty})?`
+        : `Play ${when} daily puzzle (${difficulty})?`,
+      yes: "Play daily",
+      start: () => {
+        const daily = freshDaily(day);
+        return daily instanceof Promise
+          ? daily.then((d) => matchDaily(shared, d, source.challenge))
+          : matchDaily(shared, daily, source.challenge);
+      },
+      then: () => {
+        if (state.daily !== day)
+          message =
+            "That isn't the daily puzzle this version makes, so it's played as a shared puzzle.";
+        else if (done !== undefined)
+          message = `You solved this daily in ${formatTime(done)}; replays don't change that.`;
+        else message = "This counts as your daily.";
+        render();
+      },
     });
     return null;
   }

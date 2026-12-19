@@ -771,12 +771,13 @@ describe("app", () => {
 
   describe("daily puzzle", () => {
     const MONDAY = "2026-12-21";
-    function remount(): void {
+    function remount(url?: string): void {
       app.destroy();
       app = mountApp(root, {
         storage,
         nextSeed: () => 99,
         now: () => new Date(2026, 11, 21, 10, 30),
+        ...(url ? { url, replaceUrl: () => {} } : {}),
       });
     }
     function solve(): void {
@@ -843,6 +844,71 @@ describe("app", () => {
       expect(app.getState().daily).toBe(MONDAY);
       button(".daily-button").click();
       expect(status()).toMatch(/A new one comes tomorrow/);
+    });
+
+    describe("daily links", () => {
+      const BASE = "https://example.com/p/sudoku/";
+
+      it("shares the daily with its day, and it counts as the friend's", () => {
+        remount();
+        button(".daily-button").click();
+        const link = app.shareLink();
+        expect(link).toContain(`&daily=${MONDAY}`);
+        button(".share-toggle").click();
+        expect(root.querySelector(".share-hint")!.textContent).toMatch(
+          /counts as your friend's daily/,
+        );
+
+        // The friend: a fresh install opening the link.
+        storage = new MemoryStorage();
+        remount(`${BASE}${new URL(link).search}`);
+        expect(app.getState().daily).toBe(MONDAY);
+        expect(app.getState().seed).toBe(dailySeed(MONDAY));
+        expect(status()).toMatch(/counts as your daily/);
+        solve();
+        expect(app.getDailyResults()).toEqual({ [MONDAY]: 0 });
+        expect(status()).toMatch(/Daily done!/);
+      });
+
+      it("attaches a challenge to the daily already on the board", () => {
+        remount();
+        button(".daily-button").click();
+        const daily = app.getState();
+        remount(`${BASE}?daily=${MONDAY}&vs=95&by=Dan`);
+        expect(app.getState().givens).toEqual(daily.givens);
+        expect(app.getState().daily).toBe(MONDAY);
+        expect(app.getState().challenge).toEqual({ time: 95, name: "Dan" });
+      });
+
+      it("asks first when there is progress", () => {
+        remount();
+        app.select(2);
+        app.input(4);
+        remount(`${BASE}?daily=${MONDAY}&by=Dan`);
+        expect(app.getState().daily).toBeUndefined();
+        expect(root.querySelector(".confirm-text")!.textContent).toMatch(
+          /Dan's daily challenge \(Mon 21 Dec, easy\)/,
+        );
+        button(".confirm-yes").click();
+        expect(app.getState().daily).toBe(MONDAY);
+        expect(app.getState().challenge).toEqual({ name: "Dan" });
+      });
+
+      it("plays an old day's daily as a normal puzzle", () => {
+        const OLD = "2026-12-14";
+        remount(`${BASE}?daily=${OLD}`);
+        expect(app.getState().daily).toBeUndefined();
+        expect(app.getState().givens).toEqual(dailyGame(OLD).givens);
+        solve();
+        expect(app.getDailyResults()).toEqual({});
+      });
+
+      it("plays a grid that isn't the day's daily as a shared puzzle", () => {
+        remount(`${BASE}?p=${EASY_PUZZLE}&daily=${MONDAY}`);
+        expect(app.getState().daily).toBeUndefined();
+        expect(app.getState().seed).toBe(0);
+        expect(status()).toMatch(/isn't the daily puzzle/);
+      });
     });
   });
 
@@ -1970,6 +2036,28 @@ describe("generating off the main thread", () => {
     call.release();
     await flush();
     expect(app.getState()).toEqual(dailyGame(day));
+  });
+
+  it("checks a daily link against the daily made in the worker", async () => {
+    const { generate, calls } = slowGenerator();
+    const day = "2026-12-21";
+    app.destroy();
+    root.replaceChildren();
+    const link = `https://example.com/?p=${dailyGame(day).givens.join("")}&daily=${day}&by=Dan`;
+    app = mountApp(root, {
+      storage,
+      nextSeed: () => 1,
+      generate,
+      now: () => new Date(2026, 11, 21, 10, 30),
+      url: link,
+      replaceUrl: () => {},
+    });
+    calls.find((c) => c.seed === dailySeed(day))!.release();
+    await flush();
+    expect(app.getState()).toEqual({
+      ...dailyGame(day),
+      challenge: { name: "Dan" },
+    });
   });
 });
 
