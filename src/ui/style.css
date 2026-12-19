@@ -615,6 +615,33 @@ body {
   color: var(--on-accent);
 }
 
+.leaderboard-stats {
+  display: flex;
+  margin: 0;
+  gap: 4px;
+}
+
+.leaderboard-stat {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 6px 4px;
+  border-radius: 8px;
+  background: var(--peer);
+}
+
+.leaderboard-stat dt {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.leaderboard-stat dd {
+  margin: 0;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
 .leaderboard-list {
   margin: 0;
   padding: 0;

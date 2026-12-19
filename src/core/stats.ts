@@ -1,0 +1,90 @@
+import { type Difficulty, DIFFICULTIES } from "./generator";
+import type { Leaderboard } from "./leaderboard";
+
+/** Running totals for one difficulty. */
+export interface LevelStats {
+  /** Number of puzzles solved. */
+  solved: number;
+  /** Sum of all solve times, in whole seconds. */
+  total: number;
+}
+
+/** Solve count and total time per difficulty. Missing = never solved. */
+export type SolveStats = Partial<Record<Difficulty, LevelStats>>;
+
+function validCount(n: unknown): n is number {
+  return typeof n === "number" && Number.isInteger(n) && n >= 0;
+}
+
+function validTime(t: unknown): t is number {
+  return typeof t === "number" && Number.isFinite(t) && t >= 0;
+}
+
+/** Add one solve. Returns a new object, or the same one if `seconds` is invalid. */
+export function recordStat(
+  stats: SolveStats,
+  difficulty: Difficulty,
+  seconds: number,
+): SolveStats {
+  if (!validTime(seconds)) return stats;
+  const prev = stats[difficulty] ?? { solved: 0, total: 0 };
+  return {
+    ...stats,
+    [difficulty]: {
+      solved: prev.solved + 1,
+      total: prev.total + Math.floor(seconds),
+    },
+  };
+}
+
+/** Average solve time in whole seconds (rounded), or null with no solves. */
+export function averageTime(level: LevelStats | undefined): number | null {
+  if (!level || level.solved === 0) return null;
+  return Math.round(level.total / level.solved);
+}
+
+/**
+ * Seed stats from a leaderboard, for players who solved puzzles before stats
+ * were kept. Only the (up to 10) listed solves are known, so counts may be low.
+ */
+export function statsFromLeaderboard(board: Leaderboard): SolveStats {
+  const stats: SolveStats = {};
+  for (const d of DIFFICULTIES) {
+    const list = board[d];
+    if (!list || list.length === 0) continue;
+    stats[d] = {
+      solved: list.length,
+      total: list.reduce((sum, e) => sum + e.seconds, 0),
+    };
+  }
+  return stats;
+}
+
+export function serializeStats(stats: SolveStats): string {
+  return JSON.stringify(stats);
+}
+
+/**
+ * Parse saved stats; bad entries are dropped. Returns null when nothing was
+ * saved or it isn't usable (so the caller can fall back to the leaderboard).
+ */
+export function deserializeStats(text: string | null): SolveStats | null {
+  if (!text) return null;
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (typeof data !== "object" || data === null || Array.isArray(data))
+    return null;
+  const stats: SolveStats = {};
+  for (const d of DIFFICULTIES) {
+    const raw = (data as Record<string, unknown>)[d];
+    if (typeof raw !== "object" || raw === null) continue;
+    const { solved, total } = raw as Record<string, unknown>;
+    if (validCount(solved) && solved > 0 && validTime(total))
+      stats[d] = { solved, total: Math.floor(total) };
+  }
+  return stats;
+}
