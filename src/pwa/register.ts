@@ -9,6 +9,28 @@ export interface ServiceWorkerContainerLike {
   /** The worker controlling this page, or null on the very first visit. */
   controller?: unknown;
   addEventListener?(type: "controllerchange", listener: () => void): void;
+  /** Workers registered earlier (used to remove them inside the native app). */
+  getRegistrations?(): Promise<
+    ReadonlyArray<{ unregister(): Promise<unknown> }>
+  >;
+}
+
+/** The parts of `window` that reveal the Capacitor (Android) shell. */
+export interface NativeHost {
+  Capacitor?: { isNativePlatform?: () => boolean };
+}
+
+/**
+ * True inside the Capacitor app (the APK), where the files are bundled
+ * locally. Capacitor's native bridge defines `window.Capacitor`; the web build
+ * never loads `@capacitor/core`, so it is absent in a normal browser.
+ */
+export function isNativeApp(win: NativeHost | undefined): boolean {
+  const cap = win?.Capacitor;
+  if (!cap) return false;
+  return typeof cap.isNativePlatform === "function"
+    ? cap.isNativePlatform()
+    : true;
 }
 
 /** The parts of `navigator` we need, so tests can pass a fake. */
@@ -30,11 +52,16 @@ export interface RegisterOptions {
   doc?: Pick<Document, "addEventListener"> & { hidden: boolean };
   /** Timer used for the periodic update check (default: setInterval). */
   every?: (fn: () => void, ms: number) => unknown;
+  /** The window, checked for Capacitor (default: none, i.e. a browser). */
+  win?: NativeHost;
 }
 
 /**
  * Registers ./sw.js (relative, so it works under any sub-path). Returns false
- * when service workers aren't supported. Registration errors are logged, never
+ * when service workers aren't supported, or inside the Capacitor app: there
+ * the files are already bundled in the APK, and a second cache could serve
+ * stale assets after an app update. Any worker an older APK registered is
+ * unregistered there; its leftover caches are then never read. Registration errors are logged, never
  * thrown: the game must work without offline support.
  *
  * The service worker activates new versions at once (skipWaiting + claim), so
@@ -50,6 +77,14 @@ export function registerServiceWorker(
 ): boolean {
   const sw = nav.serviceWorker;
   if (!sw) return false;
+  if (isNativeApp(options.win)) {
+    sw.getRegistrations?.()
+      .then((regs) => Promise.all(regs.map((r) => r.unregister())))
+      .catch(() => {
+        // Nothing to clean up, or not allowed: the app works either way.
+      });
+    return false;
+  }
   const hadController = Boolean(sw.controller);
   let notified = false;
   sw.addEventListener?.("controllerchange", () => {
