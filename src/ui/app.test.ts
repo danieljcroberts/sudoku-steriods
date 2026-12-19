@@ -962,7 +962,10 @@ describe("app", () => {
       );
       expect(app.getBestTimes()).toEqual({ easy: 100 });
       expect(storage.getItem(LEADERBOARD_KEY)).toBeNull();
-      expect(storage.getItem(STATS_KEY)).toBeNull();
+      // Only the separate "with hints" count moves.
+      expect(app.getStats()).toEqual({
+        easy: { solved: 1, total: 100, hinted: 1 },
+      });
       // A new game starts without hints.
       app.newGame("easy");
       expect(app.getState().hints).toBeUndefined();
