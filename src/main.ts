@@ -24,6 +24,11 @@ const app = root
       url: window.location.href,
       replaceUrl: (url) => window.history.replaceState(null, "", url),
       clipboard: navigator.clipboard,
+      // The native share sheet (Android, iOS, some desktops); Copy otherwise.
+      share:
+        typeof navigator.share === "function"
+          ? (data) => navigator.share(data)
+          : undefined,
       reload: () => window.location.reload(),
       generate: createGenerator(),
     })

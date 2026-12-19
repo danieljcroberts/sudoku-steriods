@@ -566,7 +566,8 @@ body {
   color: var(--fg);
 }
 
-.share .share-play {
+.share .share-play,
+.share .share-send {
   background: var(--entry);
   border-color: var(--entry);
   color: var(--on-accent);
