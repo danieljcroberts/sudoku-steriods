@@ -183,6 +183,8 @@ interface PendingGame {
   then?: () => void;
   /** Runs if the player says no (or plays on instead). */
   cancel?: () => void;
+  /** Label of the "yes" button (default "New game"). */
+  yes?: string;
 }
 
 export interface AppHandle {
@@ -765,6 +767,7 @@ export function mountApp(
     confirmBar.hidden = pending === null;
     if (pending !== null) {
       confirmText.textContent = `${pending.question} This puzzle, its notes and time will be lost.`;
+      confirmYes.textContent = pending.yes ?? "New game";
     }
     renderLeaders();
     renderShare();
@@ -1313,6 +1316,9 @@ export function mountApp(
         message = `Nobody has opened room ${s.room} yet. Check the code.`;
     } else if (m.type === "joined") {
       s.online.add(m.from);
+      // Cursors aren't kept by the server: show ours to the newcomer.
+      if (s.started && s.mode === "coop" && selected !== null)
+        s.conn.send({ type: "cursor", cell: selected });
     } else if (m.type === "left") {
       s.online.delete(m.from);
       s.cursors.delete(m.from);
@@ -1411,6 +1417,7 @@ export function mountApp(
       question: `Join ${possessive(host)} live ${s.mode === "race" ? "race" : "co-op game"}?`,
       start: () => s.roomBoard!,
       keepRoom: true,
+      yes: "Join",
       then: () => {
         s.started = true;
         s.roomBoard = null;

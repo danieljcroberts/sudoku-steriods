@@ -748,3 +748,8 @@ body {
   border-color: var(--entry);
   color: var(--on-accent);
 }
+
+/* Live modes hide Play: let Close take the row. */
+.share-buttons:has(.share-play[hidden]) {
+  grid-template-columns: 1fr;
+}

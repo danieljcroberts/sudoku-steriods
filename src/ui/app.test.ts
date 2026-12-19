@@ -1126,6 +1126,7 @@ describe("live play", () => {
     expect(app.getState().values[2]).toBe(4);
     await flush();
     expect(leaders(root)).toEqual([`Room ${code}: waiting for a friend…`]);
+    app.select(10); // before the friend is there
 
     // The friend has progress of their own, so is asked first.
     friendStorage.setItem(STORAGE_KEY, serializeGame(newGame("medium", 5)));
@@ -1138,11 +1139,16 @@ describe("live play", () => {
     expect(friendRoot.querySelector(".confirm")!.textContent).toMatch(
       /Join Dan's live co-op game\?/,
     );
-    friendRoot.querySelector<HTMLButtonElement>(".confirm-yes")!.click();
+    const yes = friendRoot.querySelector<HTMLButtonElement>(".confirm-yes")!;
+    expect(yes.textContent).toBe("Join");
+    yes.click();
     await flush();
     expect(f.getState().values).toEqual(app.getState().values);
     expect(f.getState().notes).toEqual(app.getState().notes);
     expect(leaders(root)).toEqual(["Co-op with your friend · 31/81"]);
+    expect(
+      friendRoot.querySelector('.cell[data-index="10"]')!.classList,
+    ).toContain("partner");
 
     // Moves go both ways.
     f.select(4);
