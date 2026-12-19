@@ -28,13 +28,16 @@ https://danieljcroberts.github.io/sudoku-steriods/
 
 Android: [.github/workflows/android.yml](.github/workflows/android.yml) wraps the build with
 Capacitor and builds a debug APK on every push to `main`. Download it from Actions → Android build
-→ Artifacts.
+→ Artifacts. It is for sideloading and testing only: the Play Store app is the TWA (below). The
+Capacitor build has its own application ID (`io.github.danieljcroberts.sudokusteriods.capacitor`,
+shown as "Sudoku (Capacitor)"), so both can be installed side by side, and it builds no AAB, so
+there is no Capacitor bundle to upload to Play by mistake.
 
-### Release signing (Play Store)
+### Release signing (Capacitor APK)
 
 When these repository secrets are set (Settings → Secrets and variables → Actions), the same
-workflow also builds a signed `app-release.aab` (upload this to Google Play) and `app-release.apk`,
-in the `sudoku-steriods-release` artifact. Without them only the debug APK is built.
+workflow also builds a signed `app-release.apk` (to sideload), in the `sudoku-steriods-release`
+artifact. Without them only the debug APK is built.
 
 | Secret                      | Value                                               |
 | --------------------------- | --------------------------------------------------- |
@@ -50,8 +53,8 @@ Signing it is the _upload_ key, which Google can reset if it is lost):
 keytool -genkeypair -v -keystore release.jks -alias upload -keyalg RSA -keysize 4096 -validity 10000
 ```
 
-Each build's `versionCode` is the workflow run number (always rising, as Play requires) and its
-`versionName` is `version` in `package.json`. Bump it with `npm run release -- patch|minor|major` (see Play
+Each build's `versionCode` is the workflow run number (always rising, so each APK installs over
+the last) and its `versionName` is `version` in `package.json`. Bump it with `npm run release -- patch|minor|major` (see Play
 Store step 4).
 
 ### Play Store (TWA)
@@ -59,7 +62,8 @@ Store step 4).
 [.github/workflows/twa.yml](.github/workflows/twa.yml) also wraps the site as a Trusted Web
 Activity with [Bubblewrap](https://github.com/GoogleChromeLabs/bubblewrap): a small Android app
 that opens `https://sudoku-steriods.pages.dev/` full screen, with no browser bar. This is the app
-meant for Google Play (same package ID as the Capacitor build, so publish only one of them).
+for Google Play (package `io.github.danieljcroberts.sudokusteriods`; the Capacitor build uses a
+different ID and builds no AAB, so only this workflow's bundle can go to Play).
 
 1. **Origin.** The app must be served at the root of its host, because Android only looks for
    `https://<host>/.well-known/assetlinks.json`. GitHub Pages serves it under `/sudoku-steriods/`,
