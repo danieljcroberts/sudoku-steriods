@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Privacy policy of the Sudoku app." />
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <title>Privacy policy · Sudoku</title>
+    <script>
+      // Follow the theme picked in the game (same storage key as the app).
+      try {
+        var t = localStorage.getItem("sudoku-steriods:theme");
+        if (t) document.documentElement.dataset.theme = t;
+      } catch (e) {}
+    </script>
+    <style>
+      :root {
+        --bg: #f8fafc;
+        --fg: #1f2937;
+        --muted: #475569;
+        --link: #2563eb;
+        color-scheme: light;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root:not([data-theme="light"]):not([data-theme="sepia"]) {
+          --bg: #0f172a;
+          --fg: #e2e8f0;
+          --muted: #94a3b8;
+          --link: #60a5fa;
+          color-scheme: dark;
+        }
+      }
+      :root[data-theme="dark"],
+      :root[data-theme="contrast"] {
+        --bg: #0f172a;
+        --fg: #e2e8f0;
+        --muted: #94a3b8;
+        --link: #60a5fa;
+        color-scheme: dark;
+      }
+      :root[data-theme="sepia"] {
+        --bg: #f4ecd8;
+        --fg: #3b2f22;
+        --muted: #6b5a45;
+        --link: #8a4b14;
+      }
+      body {
+        margin: 0;
+        padding: 1rem;
+        font-family: system-ui, sans-serif;
+        line-height: 1.5;
+        color: var(--fg);
+        background: var(--bg);
+      }
+      main {
+        max-width: 40rem;
+        margin: 0 auto;
+      }
+      h1 {
+        font-size: 1.5rem;
+      }
+      h2 {
+        font-size: 1.1rem;
+        margin-top: 1.5rem;
+      }
+      a {
+        color: var(--link);
+      }
+      .updated {
+        color: var(--muted);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <p><a href="./">← Back to the game</a></p>
+      <h1>Privacy policy</h1>
+      <p class="updated">Last updated: 19 December 2026</p>
+
+      <p>
+        This policy covers the Sudoku game ("sudoku-steriods"): the website and
+        the Android app, which shows the same website. In short: there are no
+        accounts, no ads, no analytics and no tracking. Your games stay on your
+        device. Only the optional online features send anything, and only what
+        they need to work.
+      </p>
+
+      <h2>What stays on your device</h2>
+      <p>
+        The game saves your current puzzle, undo steps, best times, leaderboard,
+        stats, daily results, theme and the name you type for challenges in your
+        browser's local storage on your own device. None of it is sent anywhere
+        unless you use one of the features below. Clearing the app's or site's
+        data deletes it. The game uses no cookies.
+      </p>
+
+      <h2>Share and challenge links</h2>
+      <p>
+        Links you share contain the puzzle and, if you choose, your progress,
+        your time and the name you typed. They are only sent where you send
+        them; the game has no server for them.
+      </p>
+
+      <h2>Live race and co-op</h2>
+      <p>
+        When you start or join a live room, the game connects to our relay
+        server (a Cloudflare Worker). It sends a random player ID made by the
+        app, the name you typed (if any), the puzzle, and your moves or progress
+        so the other players see them. The server keeps a room only while it is
+        in use and deletes it automatically two days after its last activity.
+        This data is not used for anything else.
+      </p>
+
+      <h2>Online daily leaderboard</h2>
+      <p>
+        The 🌐 daily board is off until you turn it on. When the daily puzzle
+        starts, the game asks the server for a start ticket (a signed timestamp
+        that contains nothing about you), so it can post your time if you opt
+        in. If you have opted in, your first solve of the day is posted with a
+        random player ID made by the app, the name you typed (or "Anonymous"),
+        your time and the solved grid. Your name and time are shown
+        <strong>publicly</strong> on that day's board. Entries are kept on the
+        server so past boards can be shown. You can turn posting off at any
+        time; to have an entry removed, ask us (see Contact).
+      </p>
+
+      <h2>Hosting and network logs</h2>
+      <p>
+        The website and servers run on Cloudflare (and GitHub Pages). Like any
+        web host, they handle your IP address and browser details to deliver the
+        pages, and may keep them briefly in their own logs for security. We
+        don't collect or store them ourselves, and nothing is sold or shared
+        with anyone else.
+      </p>
+
+      <h2>Children</h2>
+      <p>
+        The game is suitable for all ages and does not knowingly collect
+        personal information from anyone. A name is only needed for the optional
+        features above, and it can be left empty.
+      </p>
+
+      <h2>Changes</h2>
+      <p>
+        If this policy changes, the new version will be posted on this page with
+        a new date.
+      </p>
+
+      <h2>Contact</h2>
+      <p>
+        Questions or removal requests: open an issue at
+        <a href="https://github.com/danieljcroberts/sudoku-steriods/issues"
+          >github.com/danieljcroberts/sudoku-steriods/issues</a
+        >.
+      </p>
+    </main>
+  </body>
+</html>

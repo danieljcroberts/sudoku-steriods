@@ -33,7 +33,7 @@ export function precacheList(files: readonly string[]): string[] {
  * - install: precache the app shell and all build assets, then activate at once
  * - activate: delete caches from older versions
  * - page navigations: network first (so online users get the latest
- *   index.html), falling back to the cached index.html when offline
+ *   index.html), falling back offline to the cached page (e.g. privacy.html) or index.html
  * - other same-origin GETs: cache first, then network (build assets are
  *   content-hashed, so a cached copy is never stale)
  */
@@ -76,7 +76,8 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       fetch(req).catch(() =>
         caches
-          .match("./index.html", { cacheName: CACHE })
+          .match(req, { cacheName: CACHE, ignoreSearch: true })
+          .then((hit) => hit || caches.match("./index.html", { cacheName: CACHE }))
           .then((res) => res || Response.error()),
       ),
     );

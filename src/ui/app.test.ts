@@ -1418,6 +1418,14 @@ describe("app", () => {
     });
   });
 
+  it("links to the privacy policy with a relative URL", () => {
+    const link = root.querySelector<HTMLAnchorElement>(
+      ".footer a.privacy-link",
+    )!;
+    expect(link.textContent).toBe("Privacy");
+    expect(link.getAttribute("href")).toBe("./privacy.html");
+  });
+
   describe("themes", () => {
     const html = document.documentElement;
     const picker = () => root.querySelector<HTMLSelectElement>(".theme")!;

@@ -816,7 +816,9 @@ export function mountApp(
     themeSelect.append(opt);
   }
   themeLabel.append(themeSelect);
-  footer.append(themeLabel);
+  const privacyLink = el("a", "privacy-link", "Privacy");
+  privacyLink.setAttribute("href", "./privacy.html");
+  footer.append(themeLabel, privacyLink);
 
   app.append(
     updateBar,

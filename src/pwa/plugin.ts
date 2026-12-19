@@ -9,6 +9,7 @@ export const PUBLIC_ASSETS = [
   "icon-512.png",
   "icon-maskable-512.png",
   "apple-touch-icon.png",
+  "privacy.html",
 ];
 
 /**

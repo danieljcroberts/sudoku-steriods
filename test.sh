@@ -29,4 +29,8 @@ echo "== twa"
 # The TWA's origin proves it owns the app with this file (Vite copies public/ as-is).
 grep -q '"delegate_permission/common.handle_all_urls"' dist/.well-known/assetlinks.json
 
+echo "== privacy"
+# The Play listing's privacy policy URL: served from the same origin.
+grep -q "Privacy policy" dist/privacy.html
+
 echo "OK"

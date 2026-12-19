@@ -93,4 +93,7 @@ Check: `curl https://sudoku-steriods.pages.dev/.well-known/assetlinks.json`, Goo
 [Statement List tester](https://developers.google.com/digital-asset-links/tools/generator), or on
 a phone with the app installed: `adb shell pm get-app-links io.github.danieljcroberts.sudokusteriods`.
 
+**Privacy policy.** Play Console → App content → Privacy policy:
+`https://sudoku-steriods.pages.dev/privacy.html` (the page is `public/privacy.html`).
+
 See [CLAUDE.md](CLAUDE.md) for the code layout and conventions.
