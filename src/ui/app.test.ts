@@ -506,6 +506,37 @@ describe("app", () => {
       expect(sameCells()).toEqual(cellsWith(1).filter((i) => i !== 2));
     });
 
+    it("tapping the selected cell again deselects it, so pad taps highlight", () => {
+      cell(2).click();
+      expect(cell(2).classList.contains("selected")).toBe(true);
+      cell(2).click();
+      expect(root.querySelectorAll(".cell.selected").length).toBe(0);
+      expect(root.querySelectorAll(".cell.peer").length).toBe(0);
+      padButton(5).click();
+      expect(sameCells()).toEqual(cellsWith(5));
+      expect(app.getState().values).toEqual(knownGame().values);
+    });
+
+    it("Escape clears the pad highlight first, then the selection", () => {
+      cell(2).click();
+      const b = padButton(4);
+      vi.useFakeTimers();
+      try {
+        press(4, LONG_PRESS_MS); // long-press: highlight with the cell still selected
+      } finally {
+        vi.useRealTimers();
+      }
+      expect(b.classList.contains("highlighted")).toBe(true);
+      key("Escape");
+      expect(b.classList.contains("highlighted")).toBe(false);
+      expect(cell(2).classList.contains("selected")).toBe(true);
+      key("Escape");
+      expect(root.querySelectorAll(".cell.selected").length).toBe(0);
+      key("7");
+      expect(app.getState().values).toEqual(knownGame().values);
+      expect(sameCells()).toEqual(cellsWith(7));
+    });
+
     it("keyboard digits highlight with no cell selected; Escape clears", () => {
       key("7");
       expect(sameCells()).toEqual(cellsWith(7));
