@@ -2121,6 +2121,71 @@ describe("online daily leaderboard", () => {
     );
   });
 
+  it("steps back through past days' boards", async () => {
+    const SUNDAY = "2026-12-20";
+    const post = async (day: string, id: string, name: string, s: number) => {
+      const ticket = await fakeFetch(`https://live.test/scores/${day}/ticket`, {
+        method: "POST",
+      }).then((r) => r.json());
+      serverNow += s * 1000;
+      await days.get(day)!.submit(
+        {
+          id,
+          name,
+          seconds: s,
+          puzzle: EASY_PUZZLE.replace(/\./g, "0"),
+          values: EASY_SOLUTION,
+          ticket,
+        },
+        serverNow,
+      );
+    };
+    mount();
+    app.setOnlineEnabled(true);
+    await post(SUNDAY, "aaaa1111", "Ada", 300);
+    await post(SUNDAY, app.getOnline().id, "Dan", 400);
+
+    app.openBoard("online");
+    const day = () => root.querySelector(".online-day")!.textContent;
+    const prev = button(".online-prev");
+    const next = button(".online-next");
+    await vi.waitFor(() =>
+      expect(onlineStatus()).toMatch(/No times yet today/),
+    );
+    expect(day()).toBe("Today");
+    expect(next.disabled).toBe(true);
+
+    prev.click();
+    expect(day()).toBe("Yesterday, Sun 20 Dec");
+    expect(root.querySelector(".leaderboard-title")!.textContent).toBe(
+      "Daily puzzle, Sun 20 Dec: everyone's times",
+    );
+    await vi.waitFor(() =>
+      expect(rows()).toEqual(["#15:00Ada", "#26:40Dan (you)"]),
+    );
+    expect(onlineStatus()).toBe("You were #2 of 2 on Sun 20 Dec.");
+    expect(requests).toContain(
+      `GET https://live.test/scores/${SUNDAY}?id=${app.getOnline().id}`,
+    );
+
+    prev.click();
+    await vi.waitFor(() =>
+      expect(onlineStatus()).toBe("No times on Sat 19 Dec."),
+    );
+    expect(rows()).toEqual([]);
+    // A week back at most.
+    for (let i = 0; i < 10; i++) prev.click();
+    expect(day()).toBe("Mon 14 Dec");
+    expect(prev.disabled).toBe(true);
+
+    for (let i = 0; i < 7; i++) next.click();
+    expect(day()).toBe("Today");
+    // Reopening the panel starts on today again.
+    prev.click();
+    app.openBoard("online");
+    expect(day()).toBe("Today");
+  });
+
   it("doesn't post without opting in, but can post right after", async () => {
     mount();
     await startDaily();

@@ -2,6 +2,7 @@ import { parseGrid } from "../src/core/board";
 import { addDays } from "../src/core/daily";
 import {
   type OnlineBoard,
+  ONLINE_PAST_DAYS,
   ONLINE_TOP,
   parseSubmission,
   type SubmitResult,
@@ -26,7 +27,8 @@ import { isSolved } from "../src/core/validate";
  * the board lists the puzzle most players posted; entries for any other
  * puzzle are kept but not shown.
  * The worker also refuses days that aren't today or yesterday somewhere
- * (`dayInRange`).
+ * (`dayInRange`); past boards stay readable for ONLINE_PAST_DAYS more days
+ * (`dayViewable`).
  */
 
 export const SLACK_SECONDS = 15;
@@ -48,6 +50,13 @@ function utcDay(ms: number): string {
  */
 export function dayInRange(day: string, nowMs: number): boolean {
   const earliest = addDays(utcDay(nowMs - 12 * HOUR), -1);
+  const latest = utcDay(nowMs + 14 * HOUR);
+  return day >= earliest && day <= latest;
+}
+
+/** A day whose board may be read (GET): open days and the last few closed ones. */
+export function dayViewable(day: string, nowMs: number): boolean {
+  const earliest = addDays(utcDay(nowMs - 12 * HOUR), -1 - ONLINE_PAST_DAYS);
   const latest = utcDay(nowMs + 14 * HOUR);
   return day >= earliest && day <= latest;
 }

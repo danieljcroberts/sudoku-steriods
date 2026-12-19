@@ -9,6 +9,7 @@ import { isPlayerId, parseRoomCode } from "../src/core/live";
 import { Room, type RoomData } from "./room";
 import {
   dayInRange,
+  dayViewable,
   type DayData,
   newKey,
   ScoreDay,
@@ -67,7 +68,9 @@ export default {
       if (request.method === "OPTIONS")
         return new Response(null, { status: 204, headers: CORS });
       const day = score[1]!;
-      if (!isDay(day) || !dayInRange(day, Date.now()))
+      const open =
+        request.method === "GET" && !score[2] ? dayViewable : dayInRange;
+      if (!isDay(day) || !open(day, Date.now()))
         return json({ error: "Not a day open for scores" }, 400);
       return env.SCORES.get(env.SCORES.idFromName(day)).fetch(request);
     }
@@ -157,18 +160,19 @@ export class LiveRoom {
  */
 export class ScoreBoard {
   private scores: ScoreDay | null = null;
+  /** The ticket key is in storage (it is only saved once a ticket is made). */
+  private keySaved = false;
 
   constructor(private state: DurableObjectState) {}
 
   private async load(day: string): Promise<ScoreDay> {
     if (this.scores) return this.scores;
     const storage = this.state.storage;
-    let key = await storage.get<string>("key");
-    if (!key) {
-      key = newKey();
-      await storage.put("key", key);
-    }
-    const data: DayData = { key, entries: {} };
+    // Viewing a past day that nobody played mustn't fill storage, so a new
+    // key is only saved when the first ticket is signed with it.
+    const saved = await storage.get<string>("key");
+    this.keySaved = saved !== undefined;
+    const data: DayData = { key: saved ?? newKey(), entries: {} };
     for (const [k, e] of await storage.list<ScoreEntry>({ prefix: "e:" }))
       data.entries[k.slice(2)] = e;
     this.scores = new ScoreDay(day, data);
@@ -183,6 +187,10 @@ export class ScoreBoard {
     );
     if (ticket === "ticket") {
       if (request.method !== "POST") return json({ error: "Use POST" }, 405);
+      if (!this.keySaved) {
+        await this.state.storage.put("key", scores.data.key);
+        this.keySaved = true;
+      }
       return json(await scores.ticket(Date.now()));
     }
     if (request.method === "GET") {
