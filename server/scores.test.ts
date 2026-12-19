@@ -205,4 +205,39 @@ describe("ScoreDay", () => {
       you: null,
     });
   });
+
+  it("shows moderated names as Anonymous, keeping their times", async () => {
+    const s = day();
+    await post(s, "aaaa1111", 300, { name: "B a d guy" });
+    await post(s, "bbbb2222", 400, { name: "Rude" });
+    await post(s, "cccc3333", 500, { name: "Dan" });
+    const mod = { hidden: ["bbbb2222"], words: ["bad"] };
+    expect(s.board("bbbb2222", mod)).toEqual({
+      top: [
+        { name: "Anonymous", seconds: 300 },
+        { name: "Anonymous", seconds: 400 },
+        { name: "Dan", seconds: 500 },
+      ],
+      total: 3,
+      you: { rank: 2, seconds: 400 },
+    });
+    // Nothing is rewritten: without the lists the names come back.
+    expect(s.board(null).top[0]).toEqual({ name: "B a d guy", seconds: 300 });
+  });
+
+  it("lists every entry with its id for the owner", async () => {
+    const s = day();
+    const hard = HARD_PUZZLE.replace(/\./g, "0");
+    await post(s, "cccc3333", 100, { puzzle: hard, values: HARD_SOLUTION });
+    await post(s, "aaaa1111", 300);
+    await post(s, "bbbb2222", 400);
+    const list = s.entries({ hidden: ["aaaa1111"], words: [] });
+    expect(
+      list.map((e) => [e.id, e.name, e.public, e.seconds, e.shown]),
+    ).toEqual([
+      ["cccc3333", "cccc", "cccc", 100, false],
+      ["aaaa1111", "aaaa", "Anonymous", 300, true],
+      ["bbbb2222", "bbbb", "bbbb", 400, true],
+    ]);
+  });
 });

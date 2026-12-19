@@ -6,6 +6,13 @@
  */
 import { isDay } from "../src/core/daily";
 import { isPlayerId, parseRoomCode } from "../src/core/live";
+import {
+  changeModeration,
+  isAdmin,
+  type ModerationData,
+  NO_MODERATION,
+  parseModeration,
+} from "./moderation";
 import { Room, type RoomData } from "./room";
 import {
   dayInRange,
@@ -36,6 +43,13 @@ interface Env {
   ROOMS: RoomNamespace;
   /** One ScoreBoard per day of the online daily leaderboard. */
   SCORES: RoomNamespace;
+  /** The one Moderation object: hidden ids and filter words for names. */
+  MODERATION: RoomNamespace;
+  /**
+   * Secret for the /admin routes (`npx wrangler secret put ADMIN_TOKEN`, at
+   * least 16 characters). Without it they answer 404.
+   */
+  ADMIN_TOKEN?: string;
 }
 type ServerSocket = WebSocket & { accept(): void };
 declare const WebSocketPair: new () => { 0: WebSocket; 1: ServerSocket };
@@ -50,6 +64,14 @@ const CORS = {
 };
 /** Largest score submission body accepted. */
 const MAX_BODY = 1024;
+/** Largest admin request body accepted. */
+const MAX_ADMIN_BODY = 64 * 1024;
+/** How long a day's board reuses the moderation lists before re-reading. */
+const MODERATION_CACHE_MS = 60 * 1000;
+
+function moderation(env: Env) {
+  return env.MODERATION.get(env.MODERATION.idFromName("names"));
+}
 
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
@@ -74,6 +96,7 @@ export default {
         return json({ error: "Not a day open for scores" }, 400);
       return env.SCORES.get(env.SCORES.idFromName(day)).fetch(request);
     }
+    if (url.pathname.startsWith("/admin/")) return admin(request, url, env);
     const m = /^\/room\/([A-Za-z]+)$/.exec(url.pathname);
     if (!m)
       return new Response("sudoku-steriods live server\n", { headers: CORS });
@@ -85,6 +108,64 @@ export default {
     return env.ROOMS.get(env.ROOMS.idFromName(code)).fetch(request);
   },
 };
+
+/**
+ * The owner's routes (see README.md), all needing
+ * `Authorization: Bearer <ADMIN_TOKEN>`:
+ * - GET  /admin/moderation          -> { hidden, words }
+ * - POST /admin/moderation  { hide?, unhide?, words?, unwords? } -> same
+ * - GET  /admin/scores/<day>        -> every entry of that day, with ids
+ */
+async function admin(request: Request, url: URL, env: Env): Promise<Response> {
+  if (!env.ADMIN_TOKEN) return json({ error: "Not found" }, 404);
+  if (!isAdmin(request.headers.get("Authorization"), env.ADMIN_TOKEN))
+    return json({ error: "Unauthorized" }, 401);
+  if (url.pathname === "/admin/moderation") {
+    if (request.method !== "GET" && request.method !== "POST")
+      return json({ error: "Use GET or POST" }, 405);
+    const body = request.method === "POST" ? await request.text() : null;
+    if (body !== null && body.length > MAX_ADMIN_BODY)
+      return json({ error: "Too big" }, 413);
+    return moderation(env).fetch(
+      new Request("https://moderation/", { method: request.method, body }),
+    );
+  }
+  const scores = /^\/admin\/scores\/(\d{4}-\d{2}-\d{2})$/.exec(url.pathname);
+  if (scores && isDay(scores[1]!)) {
+    if (request.method !== "GET") return json({ error: "Use GET" }, 405);
+    const day = scores[1]!;
+    return env.SCORES.get(env.SCORES.idFromName(day)).fetch(
+      new Request(`https://scores/admin/${day}`),
+    );
+  }
+  return json({ error: "Not found" }, 404);
+}
+
+/** The name moderation lists (logic in moderation.ts), saved under "data". */
+export class Moderation {
+  private data: ModerationData = NO_MODERATION;
+
+  constructor(private state: DurableObjectState) {
+    void state.blockConcurrencyWhile(async () => {
+      this.data = parseModeration(await state.storage.get("data"));
+    });
+  }
+
+  async fetch(request: Request): Promise<Response> {
+    if (request.method === "GET") return json(this.data);
+    let raw: unknown;
+    try {
+      raw = JSON.parse(await request.text());
+    } catch {
+      return json({ error: "Bad JSON" }, 400);
+    }
+    const out = changeModeration(this.data, raw);
+    if (!out.ok) return json({ error: out.error }, 400);
+    this.data = out.data;
+    await this.state.storage.put("data", this.data);
+    return json(this.data);
+  }
+}
 
 export class LiveRoom {
   private room = new Room();
@@ -162,8 +243,29 @@ export class ScoreBoard {
   private scores: ScoreDay | null = null;
   /** The ticket key is in storage (it is only saved once a ticket is made). */
   private keySaved = false;
+  private mod: { data: ModerationData; at: number } | null = null;
 
-  constructor(private state: DurableObjectState) {}
+  constructor(
+    private state: DurableObjectState,
+    private env: Env,
+  ) {}
+
+  /** The moderation lists, re-read at most once a MODERATION_CACHE_MS. */
+  private async moderation(): Promise<ModerationData> {
+    const now = Date.now();
+    if (this.mod && now - this.mod.at < MODERATION_CACHE_MS)
+      return this.mod.data;
+    try {
+      const res = await moderation(this.env).fetch(
+        new Request("https://moderation/"),
+      );
+      this.mod = { data: parseModeration(await res.json()), at: now };
+    } catch {
+      // Keep showing the board: with the last lists, or none.
+      return this.mod?.data ?? NO_MODERATION;
+    }
+    return this.mod.data;
+  }
 
   private async load(day: string): Promise<ScoreDay> {
     if (this.scores) return this.scores;
@@ -181,10 +283,12 @@ export class ScoreBoard {
 
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
-    const [, , day, ticket] = url.pathname.split("/");
+    // "/scores/<day>[/ticket]" from players, "/admin/<day>" from admin().
+    const [, kind, day, ticket] = url.pathname.split("/");
     const scores = await this.state.blockConcurrencyWhile(() =>
       this.load(day!),
     );
+    if (kind === "admin") return json(scores.entries(await this.moderation()));
     if (ticket === "ticket") {
       if (request.method !== "POST") return json({ error: "Use POST" }, 405);
       if (!this.keySaved) {
@@ -195,7 +299,9 @@ export class ScoreBoard {
     }
     if (request.method === "GET") {
       const id = url.searchParams.get("id");
-      return json(scores.board(isPlayerId(id) ? id : null));
+      return json(
+        scores.board(isPlayerId(id) ? id : null, await this.moderation()),
+      );
     }
     if (request.method !== "POST")
       return json({ error: "Use GET or POST" }, 405);
