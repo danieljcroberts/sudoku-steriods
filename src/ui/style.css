@@ -933,6 +933,12 @@ body {
   color: var(--muted);
 }
 
+.app-version {
+  font-size: 0.75rem;
+  opacity: 0.7;
+  font-variant-numeric: tabular-nums;
+}
+
 .theme,
 .fill-mode {
   font-size: 0.9rem;

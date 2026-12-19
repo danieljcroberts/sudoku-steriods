@@ -166,6 +166,7 @@ import {
 } from "../core/theme";
 import { LiveConnection, type SocketFactory } from "./live";
 import { LIVE_SERVER } from "./live-config";
+import { APP_VERSION } from "./version";
 import { type FetchFn, OnlineScores } from "./online";
 import type { GenerateFn } from "./generate";
 
@@ -957,7 +958,9 @@ export function mountApp(
   fillLabel.append(fillSelect);
   const privacyLink = el("a", "privacy-link", "Privacy");
   privacyLink.setAttribute("href", "./privacy.html");
-  footer.append(themeLabel, fillLabel, privacyLink);
+  const version = el("span", "app-version", `v${APP_VERSION}`);
+  version.title = "App version";
+  footer.append(themeLabel, fillLabel, privacyLink, version);
 
   app.append(
     updateBar,

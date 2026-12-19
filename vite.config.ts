@@ -1,12 +1,17 @@
 /// <reference types="vitest/config" />
 import { defineConfig } from "vite";
 import { serviceWorkerPlugin } from "./src/pwa/plugin.ts";
+import pkg from "./package.json" with { type: "json" };
 
 export default defineConfig({
   // Relative base so the build works from any sub-path (e.g. GitHub Pages
   // project sites) and inside a Capacitor WebView.
   base: "./",
   plugins: [serviceWorkerPlugin()],
+  // Shown in the app footer, so a phone or the cached PWA can be matched to a build.
+  define: {
+    __APP_VERSION__: JSON.stringify(pkg.version),
+  },
   test: {
     include: [
       "src/**/*.test.ts",

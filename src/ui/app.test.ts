@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import pkg from "../../package.json" with { type: "json" };
 import { parseGrid } from "../core/board";
 import { TECHNIQUE_EXPLAINS } from "../core/hint";
 import {
@@ -1769,6 +1770,14 @@ describe("app", () => {
     )!;
     expect(link.textContent).toBe("Privacy");
     expect(link.getAttribute("href")).toBe("./privacy.html");
+  });
+
+  it("shows the package version in the footer", () => {
+    const version = root.querySelector<HTMLElement>(".footer .app-version")!;
+    expect(version.textContent).toBe(`v${pkg.version}`);
+    expect(version.previousElementSibling?.matches("a.privacy-link")).toBe(
+      true,
+    );
   });
 
   describe("themes", () => {
