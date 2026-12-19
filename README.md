@@ -53,4 +53,44 @@ keytool -genkeypair -v -keystore release.jks -alias upload -keyalg RSA -keysize 
 Each build's `versionCode` is the workflow run number (always rising, as Play requires) and its
 `versionName` is `version` in `package.json`.
 
+### Play Store (TWA)
+
+[.github/workflows/twa.yml](.github/workflows/twa.yml) also wraps the site as a Trusted Web
+Activity with [Bubblewrap](https://github.com/GoogleChromeLabs/bubblewrap): a small Android app
+that opens `https://sudoku-steriods.pages.dev/` full screen, with no browser bar. This is the app
+meant for Google Play (same package ID as the Capacitor build, so publish only one of them).
+
+1. **Origin.** The app must be served at the root of its host, because Android only looks for
+   `https://<host>/.well-known/assetlinks.json`. GitHub Pages serves it under `/sudoku-steriods/`,
+   so it is deployed to Cloudflare Pages too: Workers & Pages → Create → Pages → connect this repo,
+   project name `sudoku-steriods`, build command `npm ci && npm run build`, output `dist`. If the
+   name is taken, put the host you get into `host` in [twa-manifest.json](twa-manifest.json)
+   before the first release (it can't change after publishing).
+2. **Upload key.** Create it once on your own machine and keep a backup outside GitHub:
+   `keytool -genkeypair -v -keystore upload.jks -alias upload -keyalg RSA -keysize 4096 -validity 10000`
+   (you may reuse the Capacitor `release.jks` if its alias is `upload`). Add the secrets:
+
+   | Secret                  | Value                                              |
+   | ----------------------- | -------------------------------------------------- |
+   | `TWA_KEYSTORE_BASE64`   | the keystore file, base64: `base64 -w0 upload.jks` |
+   | `TWA_KEYSTORE_PASSWORD` | the keystore password                              |
+   | `TWA_KEY_PASSWORD`      | the key password                                   |
+
+   Then each push to `main` uploads `app-release-bundle.aab` (for Play) and
+   `app-release-signed.apk` (to sideload) in the `sudoku-steriods-twa` artifact. Without the
+   secrets the workflow only checks that the project builds, unsigned.
+
+3. **Fingerprints.** Add the SHA-256 fingerprints (`AA:BB:...`, public values) to
+   `sha256_cert_fingerprints` in
+   [public/.well-known/assetlinks.json](public/.well-known/assetlinks.json): the upload key's
+   (`keytool -list -v -keystore upload.jks -alias upload`) and, with Play App Signing, the
+   app-signing key's (Play Console → Test and release → App integrity). Until the right one is
+   there, the app shows a browser bar.
+4. **Version.** Bump `appVersionCode` (Play needs a higher one for every upload) and `appVersion`
+   (= `version` in `package.json`, a test checks) in `twa-manifest.json` for each release.
+
+Check: `curl https://sudoku-steriods.pages.dev/.well-known/assetlinks.json`, Google's
+[Statement List tester](https://developers.google.com/digital-asset-links/tools/generator), or on
+a phone with the app installed: `adb shell pm get-app-links io.github.danieljcroberts.sudokusteriods`.
+
 See [CLAUDE.md](CLAUDE.md) for the code layout and conventions.

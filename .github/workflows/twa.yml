@@ -1,0 +1,91 @@
+# Play Store build as a Trusted Web Activity (Bubblewrap).
+#
+# The TWA opens https://<host>/ (host in twa-manifest.json) full screen. That
+# origin proves it owns the app with /.well-known/assetlinks.json (from
+# public/.well-known/ in the web build). Bubblewrap is installed only in CI
+# (npx, pinned), never as a dependency.
+#
+# With the TWA_* keystore secrets set (README.md, "Play Store (TWA)") it uploads
+# a signed app-release-bundle.aab (for Play) and app-release-signed.apk. Without
+# them it still builds, unsigned, to check the project, and uploads nothing.
+name: TWA build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  twa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      BUBBLEWRAP: "@bubblewrap/cli@1.28.1"
+      BUILD_TOOLS: "36.1.0"
+      TWA_KEYSTORE_BASE64: ${{ secrets.TWA_KEYSTORE_BASE64 }}
+      BUBBLEWRAP_KEYSTORE_PASSWORD: ${{ secrets.TWA_KEYSTORE_PASSWORD }}
+      BUBBLEWRAP_KEY_PASSWORD: ${{ secrets.TWA_KEY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      # The Android SDK is preinstalled on ubuntu-latest (ANDROID_HOME is set).
+      # Bubblewrap needs this build-tools version and can't find the runner's
+      # sdkmanager itself; the config file stops it asking for JDK/SDK paths.
+      - name: Configure Bubblewrap
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;${BUILD_TOOLS}" > /dev/null
+          mkdir -p ~/.bubblewrap
+          printf '{"jdkPath":"%s","androidSdkPath":"%s"}\n' "$JAVA_HOME" "$ANDROID_HOME" > ~/.bubblewrap/config.json
+
+      # Generates the Android project from the committed twa-manifest.json
+      # (version code/name as committed, no prompts).
+      - name: Generate TWA project
+        run: |
+          mkdir twa-build
+          cp twa-manifest.json twa-build/
+          cd twa-build
+          npx --yes "$BUBBLEWRAP" update --skipVersionUpgrade
+
+      - name: Signing not configured
+        if: env.TWA_KEYSTORE_BASE64 == ''
+        run: echo "::notice::TWA_KEYSTORE_BASE64 is not set, so the TWA was built unsigned and nothing was uploaded."
+
+      - name: Build unsigned (check only)
+        if: env.TWA_KEYSTORE_BASE64 == ''
+        working-directory: twa-build
+        run: npx --yes "$BUBBLEWRAP" build --skipPwaValidation --skipSigning
+
+      # The keystore is decoded to the runner's temp dir (never the workspace)
+      # and deleted on exit. Passwords come from BUBBLEWRAP_* env vars.
+      - name: Build signed AAB and APK
+        if: env.TWA_KEYSTORE_BASE64 != ''
+        working-directory: twa-build
+        run: |
+          KEYSTORE="$RUNNER_TEMP/upload.jks"
+          trap 'rm -f "$KEYSTORE"' EXIT
+          echo "$TWA_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
+          npx --yes "$BUBBLEWRAP" build --skipPwaValidation --signingKeyPath="$KEYSTORE"
+          jarsigner -verify app-release-bundle.aab | tee "$RUNNER_TEMP/jarsigner.txt"
+          grep -q "jar verified" "$RUNNER_TEMP/jarsigner.txt"
+          "$ANDROID_HOME/build-tools/${BUILD_TOOLS}/apksigner" verify --print-certs app-release-signed.apk
+
+      - uses: actions/upload-artifact@v4
+        if: env.TWA_KEYSTORE_BASE64 != ''
+        with:
+          name: sudoku-steriods-twa
+          path: |
+            twa-build/app-release-bundle.aab
+            twa-build/app-release-signed.apk
+          if-no-files-found: error
