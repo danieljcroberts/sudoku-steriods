@@ -92,9 +92,10 @@ import {
   hintText,
   type NotePart,
   TECHNIQUE_EXPLAINS,
+  TECHNIQUE_NAMES,
   techniqueParts,
 } from "../core/hint";
-import type { Technique } from "../core/rater";
+import { TECHNIQUE_DIFFICULTY, type Technique } from "../core/rater";
 import {
   bestRank,
   deserializeOnline,
@@ -174,6 +175,8 @@ export const BEST_TIMES_KEY = "sudoku-steriods:best";
 /** Top solve times per difficulty (see core/leaderboard.ts). */
 export const LEADERBOARD_KEY = "sudoku-steriods:leaderboard";
 /** Solve count and total time per difficulty (see core/stats.ts). */
+const TECHNIQUE_ORDER = Object.keys(TECHNIQUE_DIFFICULTY) as Technique[];
+
 export const STATS_KEY = "sudoku-steriods:stats";
 /** Solve time of each daily puzzle by day (see core/daily.ts). */
 export const DAILY_KEY = "sudoku-steriods:daily";
@@ -671,6 +674,8 @@ export function mountApp(
     onlineRemove,
   );
   const boardStats = el("dl", "leaderboard-stats");
+  const boardTechniques = el("p", "technique-stats");
+  boardTechniques.hidden = true;
   const boardList = el("ol", "leaderboard-list");
   const boardEmpty = el(
     "p",
@@ -693,6 +698,7 @@ export function mountApp(
     boardTitle,
     boardTabs,
     boardStats,
+    boardTechniques,
     boardList,
     boardEmpty,
     onlineBox,
@@ -1164,7 +1170,7 @@ export function mountApp(
       ...(custom ? { custom } : {}),
     });
     latest = added.rank === null ? null : { difficulty, rank: added.rank };
-    stats = recordStat(stats, difficulty, state.elapsed);
+    stats = recordStat(stats, difficulty, state.elapsed, solvedTechnique());
     saveStats();
     if (added.rank !== null) {
       leaderboard = added.board;
@@ -1204,11 +1210,22 @@ export function mountApp(
    * "Needed: X-chain." for the solved puzzle (rated once per puzzle). Each
    * technique name is a button that opens its explanation.
    */
-  function neededNode(): HTMLElement | "" {
+  /** The hardest technique the puzzle needed (null if beyond them all). */
+  function solvedTechnique(): Technique | null {
+    ratedTechnique();
+    if (technique.parts[0]?.text.startsWith("Needed: more")) return null;
+    return technique.parts.find((p) => p.technique)?.technique ?? null;
+  }
+
+  function ratedTechnique(): void {
     const givens = serializeGrid(state.givens);
     if (technique.givens !== givens) {
       technique = { givens, parts: techniqueParts(state.givens) };
     }
+  }
+
+  function neededNode(): HTMLElement | "" {
+    ratedTechnique();
     if (technique.parts.length === 0) return "";
     const span = el("span", "needed");
     for (const part of technique.parts) {
@@ -1352,6 +1369,7 @@ export function mountApp(
       : "Your solves";
     if (tab === "online") {
       boardStats.hidden = true;
+      boardTechniques.hidden = true;
       boardList.hidden = true;
       boardEmpty.hidden = true;
       renderOnline();
@@ -1367,6 +1385,20 @@ export function mountApp(
       boardStat("Best", best === undefined ? "–" : formatTime(best)),
       ...(level?.hinted ? [boardStat("With hints", String(level.hinted))] : []),
     );
+    const counts = Object.entries(level?.techniques ?? {}) as [
+      Technique,
+      number,
+    ][];
+    counts.sort(
+      (a, b) => TECHNIQUE_ORDER.indexOf(b[0]) - TECHNIQUE_ORDER.indexOf(a[0]),
+    );
+    boardTechniques.hidden = counts.length === 0;
+    boardTechniques.textContent =
+      counts.length === 0
+        ? ""
+        : `Hardest technique needed: ${counts
+            .map(([t, n]) => `${TECHNIQUE_NAMES[t]} ×${n}`)
+            .join(" · ")}`;
     boardStats.hidden = !level && best === undefined;
     boardList.replaceChildren(
       ...entries.map((entry, i) => {

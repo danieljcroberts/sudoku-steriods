@@ -1257,6 +1257,14 @@ describe("app", () => {
     const tab = (d: string) =>
       button(`.leaderboard-tab[data-difficulty="${d}"]`);
 
+    it("lists the hardest technique each solve needed", () => {
+      remount(0);
+      solve();
+      button(".leaderboard-toggle").click();
+      const text = root.querySelector(".technique-stats")!;
+      expect(text.textContent).toMatch(/Hardest technique needed: .+ ×1/);
+    });
+
     it("opens with the current level's tab and an empty state", () => {
       expect(panel().hidden).toBe(true);
       button(".leaderboard-toggle").click();
@@ -1366,9 +1374,12 @@ describe("app", () => {
       }
       // 12 solves, only 10 fit on the board, but all count.
       expect(app.getLeaderboard().easy).toHaveLength(10);
-      expect(app.getStats()).toEqual({ easy: { solved: 12, total: 1860 } });
+      const techniques = { hiddenSingle: 12 };
+      expect(app.getStats()).toEqual({
+        easy: { solved: 12, total: 1860, techniques },
+      });
       expect(JSON.parse(storage.getItem(STATS_KEY)!)).toEqual({
-        easy: { solved: 12, total: 1860 },
+        easy: { solved: 12, total: 1860, techniques },
       });
       button(".leaderboard-toggle").click();
       expect(stats()).toEqual(["Solved 12", "Average 2:35", "Best 1:40"]);
@@ -1379,7 +1390,11 @@ describe("app", () => {
 
       app.destroy();
       app = mountApp(root, { storage, nextSeed: () => 99 });
-      expect(app.getStats().easy).toEqual({ solved: 12, total: 1860 });
+      expect(app.getStats().easy).toEqual({
+        solved: 12,
+        total: 1860,
+        techniques: { hiddenSingle: 12 },
+      });
     });
 
     it("starts stats from the leaderboard when none are saved", () => {
