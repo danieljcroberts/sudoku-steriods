@@ -7,7 +7,10 @@ player's latest progress and the co-op moves). Rooms are deleted two days
 after their last message. It is not part of the Vite build.
 
 - `room.ts`: the room logic, no network code (tested in `room.test.ts`).
-- `worker.ts`: the Worker and the `LiveRoom` Durable Object around it.
+- `scores.ts`: the online daily leaderboard logic and anti-cheat checks
+  (tested in `scores.test.ts`).
+- `worker.ts`: the Worker, the `LiveRoom` Durable Object and the
+  `ScoreBoard` Durable Object (one per day of the online daily board).
 - `wrangler.toml`: the Worker config (free plan: SQLite-backed Durable Object).
 
 ## Deploy (once)
@@ -52,3 +55,19 @@ Scripts · Edit_ on your one account (no zone permissions are needed for a
 
 Players connect to `wss://<host>/room/<CODE>?id=<player id>`. Messages are
 JSON; their types and validation live in `src/core/live.ts`.
+
+## Online daily leaderboard
+
+The same Worker serves the global board for the daily puzzle (plain HTTPS,
+JSON bodies; shapes in `src/core/online-scores.ts`):
+
+- `POST /scores/<YYYY-MM-DD>/ticket`: a signed start ticket `{ t, sig }`.
+- `POST /scores/<YYYY-MM-DD>`: `{ id, name, seconds, puzzle, values, ticket }`
+  returns `{ rank, total }` or `{ error }` with a 4xx status.
+- `GET /scores/<YYYY-MM-DD>?id=<player id>`: `{ top, total, you }`.
+
+Each day is its own `ScoreBoard` Durable Object (added by the `v2`
+migration in `wrangler.toml`, applied by the next `wrangler deploy`). It
+makes its own random key for signing tickets on first use, so there is no
+secret to set. Only days that are today or yesterday somewhere on Earth
+accept requests.
