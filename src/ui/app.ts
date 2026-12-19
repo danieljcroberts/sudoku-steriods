@@ -15,6 +15,7 @@ import {
   gameFromGenerated,
   type GameState,
   hasProgress,
+  hintsUsed,
   isComplete,
   isGiven,
   mistakes,
@@ -24,6 +25,7 @@ import {
   setCell,
   toggleNote,
   fillNotes,
+  useHint,
 } from "../core/game";
 import { type Difficulty, DIFFICULTIES, type Puzzle } from "../core/generator";
 import {
@@ -720,6 +722,7 @@ export function mountApp(
   timer.setAttribute("aria-label", "Time");
   const dailyLabel = el("span", "daily-label");
   const best = el("span", "best");
+  const hintsLabel = el("span", "hints-used");
   const target = el("span", "target");
   const status = el("p", "status");
   status.setAttribute("role", "status");
@@ -735,6 +738,7 @@ export function mountApp(
     pauseButton,
     dailyLabel,
     best,
+    hintsLabel,
     target,
     status,
     challengeButton,
@@ -964,6 +968,14 @@ export function mountApp(
     best.title = `Best ${state.difficulty} time`;
   }
 
+  /** "💡 2" once hints were used: this solve won't count for records. */
+  function renderHints(): void {
+    const n = hintsUsed(state);
+    hintsLabel.hidden = n === 0;
+    hintsLabel.textContent = n === 0 ? "" : `💡 ${n}`;
+    hintsLabel.title = `${n} hint${n === 1 ? "" : "s"} used: this solve won't count for records`;
+  }
+
   /** "Beat Dan: 4:32" while playing a challenge. */
   function renderTarget(): void {
     const c = state.challenge;
@@ -994,6 +1006,14 @@ export function mountApp(
   /** Called once, on the move that solves the puzzle. */
   function recordSolve(): void {
     const time = formatTime(state.elapsed);
+    const hints = hintsUsed(state);
+    if (hints > 0) {
+      // Hinted solves don't count for times, the leaderboard, stats or the
+      // daily (streak, online board).
+      latest = null;
+      solvedNote = `Solved in ${time} with ${hints} hint${hints === 1 ? "" : "s"}. 💡 Hinted solves aren't recorded.`;
+      return;
+    }
     const { difficulty } = state;
     const custom = state.seed === 0;
     const added = addEntry(leaderboard, difficulty, {
@@ -1400,6 +1420,7 @@ export function mountApp(
     grid.setAttribute("aria-hidden", String(paused));
     renderTimer();
     renderBest();
+    renderHints();
     renderDaily();
     renderTarget();
     app.classList.toggle("solved", solved);
@@ -1497,6 +1518,7 @@ export function mountApp(
       ...moved.present,
       elapsed: state.elapsed,
       challenge: state.challenge,
+      hints: state.hints,
     };
     history = replacePresent(moved, state);
     message = "";
@@ -1530,6 +1552,10 @@ export function mountApp(
       if (!found) return;
       hint = { values: state.values, hint: found, level: 1 };
     }
+    // Every hint shown counts, so the solve won't be recorded.
+    state = useHint(state);
+    history = replacePresent(history, state);
+    save();
     selected = hint.hint.cell;
     message = `💡 ${hintText(hint.hint, hint.level)}`;
     dismissPending();

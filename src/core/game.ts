@@ -25,6 +25,11 @@ export interface GameState {
   challenge?: Challenge;
   /** The day ("YYYY-MM-DD") when this is that day's daily puzzle. */
   daily?: string;
+  /**
+   * Hints shown on this puzzle (each 💡 press that revealed something). A
+   * solve with hints doesn't count for best times, leaderboards or the daily.
+   */
+  hints?: number;
 }
 
 /** All valid note bits (1-9). */
@@ -140,6 +145,16 @@ export function addTime(state: GameState, seconds: number): GameState {
   return { ...state, elapsed: state.elapsed + seconds };
 }
 
+/** Count one more hint used on this puzzle. */
+export function useHint(state: GameState): GameState {
+  return { ...state, hints: hintsUsed(state) + 1 };
+}
+
+/** How many hints were used on this puzzle (0 when none). */
+export function hintsUsed(state: GameState): number {
+  return state.hints ?? 0;
+}
+
 /** Format seconds as m:ss, or h:mm:ss from one hour. */
 export function formatTime(seconds: number): string {
   const total = Math.max(0, Math.floor(seconds));
@@ -222,6 +237,10 @@ export function deserializeGame(text: string | null): GameState | null {
       typeof data.daily === "string" && /^\d{4}-\d{2}-\d{2}$/.test(data.daily)
         ? data.daily
         : undefined;
+    const hints =
+      Number.isInteger(data.hints) && (data.hints as number) > 0
+        ? (data.hints as number)
+        : 0;
     return {
       givens: data.givens,
       values: data.values,
@@ -232,6 +251,7 @@ export function deserializeGame(text: string | null): GameState | null {
       elapsed,
       ...(challenge ? { challenge } : {}),
       ...(daily ? { daily } : {}),
+      ...(hints ? { hints } : {}),
     };
   } catch {
     return null;

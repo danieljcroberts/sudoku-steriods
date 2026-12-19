@@ -7,6 +7,7 @@ import {
   fillNotes,
   formatTime,
   hasProgress,
+  hintsUsed,
   isComplete,
   mistakes,
   newGame,
@@ -15,6 +16,7 @@ import {
   setCell,
   toggleNote,
   gameFromGenerated,
+  useHint,
 } from "./game";
 import { generatePuzzle } from "./generator";
 
@@ -72,6 +74,20 @@ describe("game", () => {
     const bad = deserializeGame(JSON.stringify({ ...knownGame(), daily: 7 }));
     expect(bad).not.toBeNull();
     expect(bad!.daily).toBeUndefined();
+  });
+
+  it("counts hints and keeps the count in saves", () => {
+    const g = knownGame();
+    expect(hintsUsed(g)).toBe(0);
+    const h = useHint(useHint(g));
+    expect(hintsUsed(h)).toBe(2);
+    expect(hintsUsed(g)).toBe(0);
+    expect(deserializeGame(serializeGame(h))).toEqual(h);
+    for (const hints of [-1, 1.5, "3", null]) {
+      const bad = deserializeGame(JSON.stringify({ ...g, hints }));
+      expect(bad).not.toBeNull();
+      expect(bad!.hints).toBeUndefined();
+    }
   });
 
   it("keeps a valid challenge and drops a bad one", () => {
