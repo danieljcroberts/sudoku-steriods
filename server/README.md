@@ -85,8 +85,17 @@ migration), logic in `moderation.ts`:
   It matches inside words too, so prefer longer words to avoid hiding
   innocent names.
 
+## Removing cheaters' times
+
+Times that slip past the anti-cheat checks can be dropped with a third
+list, **banned ids**: a banned player's entries are left off every board
+(past days too), don't count towards the total or the shown puzzle, and new
+posts from that id are accepted but never shown. Their entries stay in
+storage, so unbanning brings them back. Find the id with
+`/admin/scores/<day>` (banned entries show `"banned": true`).
+
 Boards re-read the lists at most once a minute. Removing an id or word
-brings the names back (nothing is rewritten).
+brings the names (and times) back (nothing is rewritten).
 
 The admin routes are off (404) until you set a token of 16+ characters
 (this doesn't redeploy the code):
@@ -103,8 +112,11 @@ Then (`H="Authorization: Bearer <token>"`, `S=https://<worker host>`):
 curl -H "$H" $S/admin/scores/2026-12-19
 # Hide a player's name / add filter words:
 curl -H "$H" -d '{"hide":["<player id>"],"words":["badword"]}' $S/admin/moderation
+# Drop a cheater's times from every board:
+curl -H "$H" -d '{"ban":["<player id>"]}' $S/admin/moderation
 # Undo:
 curl -H "$H" -d '{"unhide":["<player id>"],"unwords":["badword"]}' $S/admin/moderation
+curl -H "$H" -d '{"unban":["<player id>"]}' $S/admin/moderation
 # Current lists:
 curl -H "$H" $S/admin/moderation
 ```

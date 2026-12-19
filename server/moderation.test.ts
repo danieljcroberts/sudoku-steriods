@@ -11,7 +11,7 @@ import {
   squash,
 } from "./moderation";
 
-const NONE: ModerationData = { hidden: [], words: [] };
+const NONE: ModerationData = { hidden: [], words: [], banned: [] };
 
 function change(data: ModerationData, raw: unknown): ModerationData {
   const out = changeModeration(data, raw);
@@ -32,7 +32,7 @@ describe("squash", () => {
 });
 
 describe("hasBadWord / shownName", () => {
-  const mod = { hidden: ["aaaa1111"], words: ["bad"] };
+  const mod = { hidden: ["aaaa1111"], words: ["bad"], banned: [] };
 
   it("matches filter words anywhere in the name, however written", () => {
     expect(hasBadWord("Very B-A-D guy", mod.words)).toBe(true);
@@ -54,7 +54,23 @@ describe("changeModeration", () => {
     let mod = change(NONE, { hide: ["aaaa1111", "bbbb2222", "aaaa1111"] });
     expect(mod.hidden).toEqual(["aaaa1111", "bbbb2222"]);
     mod = change(mod, { unhide: ["aaaa1111", "cccc3333"] });
-    expect(mod).toEqual({ hidden: ["bbbb2222"], words: [] });
+    expect(mod).toEqual({ hidden: ["bbbb2222"], words: [], banned: [] });
+  });
+
+  it("bans and unbans ids", () => {
+    let mod = change(NONE, { ban: ["aaaa1111", "bbbb2222"] });
+    expect(mod.banned).toEqual(["aaaa1111", "bbbb2222"]);
+    // Banning doesn't touch the other lists.
+    expect(mod.hidden).toEqual([]);
+    mod = change(mod, { unban: ["aaaa1111"], hide: ["cccc3333"] });
+    expect(mod).toEqual({
+      hidden: ["cccc3333"],
+      words: [],
+      banned: ["bbbb2222"],
+    });
+    expect(
+      change(mod, { ban: ["x".repeat(8)], unban: ["x".repeat(8)] }).banned,
+    ).toContain("x".repeat(8));
   });
 
   it("adds and removes words, normalized", () => {
@@ -75,6 +91,13 @@ describe("changeModeration", () => {
       ok: false,
       error: "Bad id 'no'",
     });
+    expect(changeModeration(NONE, { ban: ["no"] })).toEqual({
+      ok: false,
+      error: "Bad id 'no'",
+    });
+    expect(changeModeration(NONE, { unban: "aaaa1111" })).toMatchObject({
+      ok: false,
+    });
     expect(changeModeration(NONE, { words: ["--"] })).toMatchObject({
       ok: false,
       error: "No letters in word '--'",
@@ -90,8 +113,18 @@ describe("parseModeration", () => {
     expect(parseModeration(undefined)).toEqual(NONE);
     expect(parseModeration("x")).toEqual(NONE);
     expect(
-      parseModeration({ hidden: ["aaaa1111", "no", 3], words: ["bad", "B"] }),
-    ).toEqual({ hidden: ["aaaa1111"], words: ["bad"] });
+      parseModeration({
+        hidden: ["aaaa1111", "no", 3],
+        words: ["bad", "B"],
+        banned: ["bbbb2222", "no"],
+      }),
+    ).toEqual({ hidden: ["aaaa1111"], words: ["bad"], banned: ["bbbb2222"] });
+    // Lists saved before bans existed.
+    expect(parseModeration({ hidden: [], words: ["bad"] })).toEqual({
+      hidden: [],
+      words: ["bad"],
+      banned: [],
+    });
   });
 });
 

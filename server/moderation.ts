@@ -9,6 +9,9 @@ import { ANONYMOUS } from "../src/core/online-scores";
  *
  * - `hidden`: player ids whose name is shown as "Anonymous" (on every day,
  *   past and future). Their times stay on the board.
+ * - `banned`: player ids whose entries are left off every board (cheaters
+ *   whose times got past the checks in scores.ts). Their entries stay in
+ *   storage, so unbanning brings them back.
  * - `words`: a simple word filter. A name containing one of them (ignoring
  *   case, spaces, punctuation and common look-alikes such as 0 for o) is
  *   shown as "Anonymous".
@@ -20,15 +23,21 @@ import { ANONYMOUS } from "../src/core/online-scores";
 export interface ModerationData {
   hidden: string[];
   words: string[];
+  banned: string[];
 }
 
 /** Most ids / words kept (to bound storage and the cost of each check). */
 export const MAX_HIDDEN = 5000;
+export const MAX_BANNED = 5000;
 export const MAX_WORDS = 500;
 /** Longest filter word, after normalizing. */
 export const MAX_WORD = 40;
 
-export const NO_MODERATION: ModerationData = { hidden: [], words: [] };
+export const NO_MODERATION: ModerationData = {
+  hidden: [],
+  words: [],
+  banned: [],
+};
 
 const LOOK_ALIKES: Record<string, string> = {
   "0": "o",
@@ -75,18 +84,23 @@ export function shownName(
     : name;
 }
 
-/** Saved moderation data, or none if missing or malformed. */
+/**
+ * Saved moderation data, or none if missing or malformed (lists saved before
+ * `banned` existed get an empty one).
+ */
 export function parseModeration(raw: unknown): ModerationData {
-  if (typeof raw !== "object" || raw === null) return { hidden: [], words: [] };
+  if (typeof raw !== "object" || raw === null)
+    return { hidden: [], words: [], banned: [] };
   const r = raw as Record<string, unknown>;
   const hidden = Array.isArray(r.hidden) ? r.hidden.filter(isPlayerId) : [];
+  const banned = Array.isArray(r.banned) ? r.banned.filter(isPlayerId) : [];
   const words = Array.isArray(r.words)
     ? r.words.filter(
         (w): w is string =>
           typeof w === "string" && w !== "" && squash(w) === w,
       )
     : [];
-  return { hidden, words };
+  return { hidden, words, banned };
 }
 
 /** What the owner sends to POST /admin/moderation (every list optional). */
@@ -95,6 +109,8 @@ export interface ModerationChange {
   unhide?: string[];
   words?: string[];
   unwords?: string[];
+  ban?: string[];
+  unban?: string[];
 }
 
 export type ChangeOutcome =
@@ -106,9 +122,17 @@ function stringList(x: unknown): string[] | null {
   return x as string[];
 }
 
+/** `list` plus `add`, minus `remove` (adding wins when an item is in both). */
+function edit(list: string[], add: string[], remove: string[]): string[] {
+  const gone = new Set(remove);
+  return [...new Set([...list, ...add])].filter(
+    (x) => !gone.has(x) || add.includes(x),
+  );
+}
+
 /**
- * Applies a change to the lists: ids to hide / unhide, words to add /
- * remove (normalized with `squash`). Rejects bad ids, words with no letters
+ * Applies a change to the lists: ids to hide / unhide and ban / unban, words
+ * to add / remove (normalized with `squash`). Rejects bad ids, words with no letters
  * and lists over the limits, changing nothing.
  */
 export function changeModeration(
@@ -122,9 +146,16 @@ export function changeModeration(
   const unhide = stringList(r.unhide);
   const add = stringList(r.words);
   const remove = stringList(r.unwords);
-  if (!hide || !unhide || !add || !remove)
-    return { ok: false, error: "hide, unhide, words, unwords: string lists" };
-  const badId = [...hide, ...unhide].find((id) => !isPlayerId(id));
+  const ban = stringList(r.ban);
+  const unban = stringList(r.unban);
+  if (!hide || !unhide || !add || !remove || !ban || !unban)
+    return {
+      ok: false,
+      error: "hide, unhide, words, unwords, ban, unban: string lists",
+    };
+  const badId = [...hide, ...unhide, ...ban, ...unban].find(
+    (id) => !isPlayerId(id),
+  );
   if (badId !== undefined) return { ok: false, error: `Bad id '${badId}'` };
   const addWords = add.map(squash);
   const badWord = add.find((_, i) => addWords[i] === "");
@@ -132,20 +163,16 @@ export function changeModeration(
     return { ok: false, error: `No letters in word '${badWord}'` };
   if (addWords.some((w) => w.length > MAX_WORD))
     return { ok: false, error: `Words are at most ${MAX_WORD} letters` };
-  const removeWords = new Set(remove.map(squash));
-  const unhidden = new Set(unhide);
-
-  const hidden = [...new Set([...data.hidden, ...hide])].filter(
-    (id) => !unhidden.has(id) || hide.includes(id),
-  );
-  const words = [...new Set([...data.words, ...addWords])].filter(
-    (w) => !removeWords.has(w) || addWords.includes(w),
-  );
+  const hidden = edit(data.hidden, hide, unhide);
+  const words = edit(data.words, addWords, remove.map(squash));
+  const banned = edit(data.banned, ban, unban);
   if (hidden.length > MAX_HIDDEN)
     return { ok: false, error: `At most ${MAX_HIDDEN} hidden ids` };
   if (words.length > MAX_WORDS)
     return { ok: false, error: `At most ${MAX_WORDS} words` };
-  return { ok: true, data: { hidden, words } };
+  if (banned.length > MAX_BANNED)
+    return { ok: false, error: `At most ${MAX_BANNED} banned ids` };
+  return { ok: true, data: { hidden, words, banned } };
 }
 
 /** Constant-time string comparison for the admin token. */
