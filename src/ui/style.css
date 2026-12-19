@@ -1,15 +1,24 @@
 :root {
+  /* Light theme (the default). Every colour in this file comes from these. */
   --bg: #f8fafc;
   --fg: #1f2937;
+  --surface: white;
+  --muted: #475569;
+  --subtle: #64748b;
   --line: #94a3b8;
   --thick: #1f2937;
   --given: #0f172a;
   --entry: #2563eb;
+  --on-accent: white;
   --peer: #e2e8f0;
   --same: #bfdbfe;
   --selected: #93c5fd;
   --conflict: #dc2626;
   --conflict-bg: #fee2e2;
+  --success: #16a34a;
+  --warn: #f59e0b;
+  --warn-bg: #fffbeb;
+  color-scheme: light;
   font-family:
     system-ui,
     -apple-system,
@@ -18,6 +27,102 @@
     sans-serif;
   color: var(--fg);
   background: var(--bg);
+}
+
+/*
+ * Themes are picked in the app (data-theme on <html>, see core/theme.ts).
+ * "auto" uses the dark palette when the device is in dark mode, so the dark
+ * block is repeated inside the media query.
+ */
+:root[data-theme="dark"] {
+  --bg: #0f172a;
+  --fg: #e2e8f0;
+  --surface: #1e293b;
+  --muted: #94a3b8;
+  --subtle: #94a3b8;
+  --line: #475569;
+  --thick: #cbd5e1;
+  --given: #f1f5f9;
+  --entry: #60a5fa;
+  --on-accent: #0f172a;
+  --peer: #273449;
+  --same: #22406e;
+  --selected: #33507f;
+  --conflict: #f87171;
+  --conflict-bg: #4c1d1d;
+  --success: #4ade80;
+  --warn: #f59e0b;
+  --warn-bg: #3a2a0a;
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]),
+  :root[data-theme="auto"] {
+    --bg: #0f172a;
+    --fg: #e2e8f0;
+    --surface: #1e293b;
+    --muted: #94a3b8;
+    --subtle: #94a3b8;
+    --line: #475569;
+    --thick: #cbd5e1;
+    --given: #f1f5f9;
+    --entry: #60a5fa;
+    --on-accent: #0f172a;
+    --peer: #273449;
+    --same: #22406e;
+    --selected: #33507f;
+    --conflict: #f87171;
+    --conflict-bg: #4c1d1d;
+    --success: #4ade80;
+    --warn: #f59e0b;
+    --warn-bg: #3a2a0a;
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme="sepia"] {
+  --bg: #f4ecd8;
+  --fg: #433422;
+  --surface: #fbf6ea;
+  --muted: #6b5a43;
+  --subtle: #8a7658;
+  --line: #c2b08f;
+  --thick: #433422;
+  --given: #2b2015;
+  --entry: #9a4f12;
+  --on-accent: #fbf6ea;
+  --peer: #ece0c4;
+  --same: #e3c89a;
+  --selected: #d9b273;
+  --conflict: #b91c1c;
+  --conflict-bg: #f3d3c4;
+  --success: #4d7c0f;
+  --warn: #b45309;
+  --warn-bg: #f8e7c2;
+  color-scheme: light;
+}
+
+:root[data-theme="contrast"] {
+  --bg: black;
+  --fg: white;
+  --surface: black;
+  --muted: white;
+  --subtle: #e5e5e5;
+  --line: #a3a3a3;
+  --thick: white;
+  --given: white;
+  --entry: #ffd60a;
+  --on-accent: black;
+  --peer: #262626;
+  --same: #0b3d91;
+  --selected: #1f5fd1;
+  --conflict: #ff6b6b;
+  --conflict-bg: #5c0000;
+  --success: #5cff7a;
+  --warn: #ffd60a;
+  --warn-bg: #2b2400;
+  color-scheme: dark;
 }
 
 * {
@@ -53,7 +158,7 @@ body {
   padding: 10px 6px;
   border-radius: 8px;
   border: 1px solid var(--line);
-  background: white;
+  background: var(--surface);
   color: var(--fg);
 }
 
@@ -69,7 +174,7 @@ body {
 }
 
 .solved .status {
-  color: #16a34a;
+  color: var(--success);
 }
 
 .grid {
@@ -77,7 +182,7 @@ body {
   grid-template-columns: repeat(9, 1fr);
   aspect-ratio: 1;
   border: 2px solid var(--thick);
-  background: white;
+  background: var(--surface);
 }
 
 .cell {
@@ -85,7 +190,7 @@ body {
   border: 0;
   border-right: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
-  background: white;
+  background: var(--surface);
   font-size: clamp(1rem, 5.5vw, 1.75rem);
   color: var(--entry);
   padding: 0;
@@ -143,7 +248,7 @@ body {
   padding: 12px 0;
   border-radius: 8px;
   border: 1px solid var(--line);
-  background: white;
+  background: var(--surface);
   color: var(--fg);
 }
 
@@ -165,13 +270,13 @@ body {
 
 .timer {
   font-variant-numeric: tabular-nums;
-  color: #475569;
+  color: var(--muted);
   min-width: 4.5em;
 }
 
 .best {
   font-variant-numeric: tabular-nums;
-  color: #64748b;
+  color: var(--subtle);
   font-size: 0.85em;
   white-space: nowrap;
 }
@@ -183,13 +288,13 @@ body {
   height: 100%;
   font-size: clamp(0.45rem, 2.2vw, 0.7rem);
   line-height: 1;
-  color: #64748b;
+  color: var(--subtle);
   align-items: center;
 }
 
 /* Notes matching the selected cell's digit: the usual way to spot singles. */
 .cell .notes .match {
-  color: white;
+  color: var(--on-accent);
   background: var(--entry);
   border-radius: 3px;
   font-weight: 700;
@@ -206,7 +311,7 @@ body {
   padding: 12px 0;
   border-radius: 8px;
   border: 1px solid var(--line);
-  background: white;
+  background: var(--surface);
   color: var(--fg);
 }
 
@@ -217,7 +322,7 @@ body {
 .actions .notes-toggle.active {
   background: var(--entry);
   border-color: var(--entry);
-  color: white;
+  color: var(--on-accent);
 }
 
 .confirm {
@@ -225,9 +330,9 @@ body {
   flex-direction: column;
   gap: 8px;
   padding: 12px;
-  border: 1px solid #f59e0b;
+  border: 1px solid var(--warn);
   border-radius: 8px;
-  background: #fffbeb;
+  background: var(--warn-bg);
 }
 
 .confirm[hidden] {
@@ -249,14 +354,14 @@ body {
   padding: 10px;
   border-radius: 8px;
   border: 1px solid var(--line);
-  background: white;
+  background: var(--surface);
   color: var(--fg);
 }
 
 .confirm-buttons .confirm-yes {
   background: var(--conflict);
   border-color: var(--conflict);
-  color: white;
+  color: var(--on-accent);
 }
 
 .share {
@@ -266,7 +371,7 @@ body {
   padding: 12px;
   border: 1px solid var(--line);
   border-radius: 8px;
-  background: white;
+  background: var(--surface);
 }
 
 .share[hidden] {
@@ -278,7 +383,7 @@ body {
   flex-direction: column;
   gap: 4px;
   font-size: 0.9rem;
-  color: #475569;
+  color: var(--muted);
 }
 
 .share-row {
@@ -296,6 +401,7 @@ body {
   padding: 8px;
   border: 1px solid var(--line);
   border-radius: 8px;
+  background: var(--surface);
   color: var(--fg);
 }
 
@@ -320,12 +426,28 @@ body {
   padding: 10px;
   border-radius: 8px;
   border: 1px solid var(--line);
-  background: white;
+  background: var(--surface);
   color: var(--fg);
 }
 
 .share .share-play {
   background: var(--entry);
   border-color: var(--entry);
-  color: white;
+  color: var(--on-accent);
+}
+
+.footer {
+  display: flex;
+  justify-content: center;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.theme {
+  font-size: 0.9rem;
+  padding: 6px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--fg);
 }

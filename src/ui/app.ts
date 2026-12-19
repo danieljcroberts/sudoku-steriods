@@ -42,10 +42,13 @@ import {
   samePuzzle,
   shareQuery,
 } from "../core/share";
+import { parseTheme, type Theme, THEME_LABELS, THEMES } from "../core/theme";
 
 export const STORAGE_KEY = "sudoku-steriods:game";
 /** Fastest solve per difficulty (see core/records.ts). */
 export const BEST_TIMES_KEY = "sudoku-steriods:best";
+/** The chosen colour theme (see core/theme.ts). */
+export const THEME_KEY = "sudoku-steriods:theme";
 /** URL query parameters that carry a shared puzzle. */
 const SHARE_PARAMS = ["p", "puzzle", "seed", "d", "difficulty"];
 
@@ -63,6 +66,11 @@ export interface AppOptions {
   replaceUrl?: (url: string) => void;
   /** Where "Copy" puts the share link (navigator.clipboard in the browser). */
   clipboard?: Pick<Clipboard, "writeText">;
+  /**
+   * Element that gets the `data-theme` attribute the CSS themes key off.
+   * Defaults to the document's <html> element.
+   */
+  themeRoot?: HTMLElement;
 }
 
 /** A game waiting for the player to confirm it may replace the current one. */
@@ -92,6 +100,9 @@ export interface AppHandle {
    * progress to lose). Returns an error message, or null on success.
    */
   openPuzzle(text: string): string | null;
+  getTheme(): Theme;
+  /** Switch colour theme and remember it. */
+  setTheme(theme: Theme): void;
   destroy(): void;
 }
 
@@ -118,6 +129,8 @@ export function mountApp(
     deserializeGame(safeGet(storage, STORAGE_KEY)) ??
     newGame("easy", nextSeed());
   let bestTimes = deserializeBestTimes(safeGet(storage, BEST_TIMES_KEY));
+  const themeRoot = options.themeRoot ?? root.ownerDocument.documentElement;
+  let theme = parseTheme(safeGet(storage, THEME_KEY));
   /** What to say about the solve that just happened (empty after a reload). */
   let solvedNote = "";
   /** Undo/redo history (in memory, not saved); its present is always `state`. */
@@ -237,7 +250,18 @@ export function mountApp(
   erase.setAttribute("aria-label", "Erase");
   actions.append(undoButton, redoButton, notesButton, erase);
 
-  app.append(toolbar, sharePanel, confirmBar, info, grid, pad, actions);
+  const footer = el("div", "footer");
+  const themeLabel = el("label", "theme-label", "Theme ");
+  const themeSelect = el("select", "theme");
+  for (const t of THEMES) {
+    const opt = el("option", undefined, THEME_LABELS[t]);
+    opt.value = t;
+    themeSelect.append(opt);
+  }
+  themeLabel.append(themeSelect);
+  footer.append(themeLabel);
+
+  app.append(toolbar, sharePanel, confirmBar, info, grid, pad, actions, footer);
   root.append(app);
 
   // --- Behaviour -----------------------------------------------------------
@@ -254,6 +278,21 @@ export function mountApp(
       storage?.setItem(BEST_TIMES_KEY, serializeBestTimes(bestTimes));
     } catch {
       // As in save(): best times just won't persist.
+    }
+  }
+
+  function applyTheme(): void {
+    themeRoot.dataset.theme = theme;
+    themeSelect.value = theme;
+  }
+
+  function setTheme(next: Theme): void {
+    theme = parseTheme(next);
+    applyTheme();
+    try {
+      storage?.setItem(THEME_KEY, theme);
+    } catch {
+      // As in save(): the theme just won't persist.
     }
   }
 
@@ -566,6 +605,9 @@ export function mountApp(
   closeShare.addEventListener("click", () => setShareOpen(false));
   playButton.addEventListener("click", playEntered);
   copyButton.addEventListener("click", () => void copyLink());
+  themeSelect.addEventListener("change", () =>
+    setTheme(parseTheme(themeSelect.value)),
+  );
 
   function onKey(e: KeyboardEvent): void {
     // Let form fields (difficulty picker, share panel) have their keys.
@@ -614,6 +656,7 @@ export function mountApp(
   document.addEventListener("keydown", onKey);
   const timerId = setInterval(tick, 1000);
 
+  applyTheme();
   save();
   render();
   openSharedFromUrl();
@@ -650,6 +693,8 @@ export function mountApp(
     requestNewGame,
     shareLink,
     openPuzzle,
+    getTheme: () => theme,
+    setTheme,
     destroy: () => {
       clearInterval(timerId);
       document.removeEventListener("keydown", onKey);

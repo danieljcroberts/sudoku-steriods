@@ -25,6 +25,7 @@ src/core/   pure game logic: no DOM, no window, no localStorage
   history.ts    immutable undo/redo History<T> (past / present / future)
   game.ts       immutable GameState (givens/values/solution) + save/load validation
   records.ts    best (fastest) solve time per difficulty: recordTime + save/load
+  theme.ts      THEMES (auto/light/dark/sepia/contrast), labels, parseTheme for saved values
   share.ts      share links (?p=<81 chars>, ?seed=N&d=hard) and pasted puzzles -> GameState
   fixtures.ts   known puzzles for tests
 src/ui/     plain-DOM UI
@@ -49,6 +50,7 @@ src/main.ts entry point (mounts the app with window.localStorage)
 - "New game" asks first (an inline confirm bar, not `window.confirm`) when `hasProgress(state)` is true: any entry or pencil note on an unsolved puzzle. Escape, "Keep playing" or simply playing on dismisses it. `AppHandle.newGame` skips the prompt; `requestNewGame` is the button's behaviour.
 - The saved game lives in `localStorage` under `sudoku-steriods:game`. If you change the shape of `GameState`, update `deserializeGame` so that old or bad saves fall back to a new game rather than crashing. Optional fields added later (`notes`, `elapsed`) are defaulted when they're missing or invalid, so older saves keep working.
 - Best times live in `localStorage` under `sudoku-steriods:best` (`{ easy?: seconds, ... }`, see `src/core/records.ts`). A solve is recorded once, in `commit` on the move that turns the board from unsolved to solved, so reloading a solved game doesn't record it again. Shared/pasted puzzles count under their rated difficulty. The info bar shows the best time for the current game's difficulty.
+- Themes: the picker under the board sets `data-theme` on `<html>` (`mountApp` option `themeRoot` overrides the element) and saves it in `localStorage` under `sudoku-steriods:theme`. Colours live only in CSS variables at the top of `style.css`, one block per theme; "auto" (the default) repeats the dark block inside `prefers-color-scheme: dark`. Use the variables (`--surface`, `--muted`, `--on-accent`, ...) rather than literal colours. A tiny inline script in `index.html` applies the saved theme before first paint. To add a theme: add it to `THEMES`/`THEME_LABELS` and add a CSS block.
 - Keep dependencies minimal (dev-only so far: vite, typescript, vitest, jsdom, prettier). Commit `package-lock.json`.
 - TypeScript is v7 (the native compiler). `tsc --noEmit` is the type check, and Vite/Vitest do the transpiling.
 
