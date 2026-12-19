@@ -27,7 +27,30 @@ U or Ctrl/Cmd+Z to undo, R, Ctrl/Cmd+Y or Ctrl/Cmd+Shift+Z to redo.
 https://danieljcroberts.github.io/sudoku-steriods/
 
 Android: [.github/workflows/android.yml](.github/workflows/android.yml) wraps the build with
-Capacitor and builds a debug APK on every push to `main`. Download it from Actions → Android debug
-APK → Artifacts.
+Capacitor and builds a debug APK on every push to `main`. Download it from Actions → Android build
+→ Artifacts.
+
+### Release signing (Play Store)
+
+When these repository secrets are set (Settings → Secrets and variables → Actions), the same
+workflow also builds a signed `app-release.aab` (upload this to Google Play) and `app-release.apk`,
+in the `sudoku-steriods-release` artifact. Without them only the debug APK is built.
+
+| Secret                      | Value                                               |
+| --------------------------- | --------------------------------------------------- |
+| `ANDROID_KEYSTORE_BASE64`   | the keystore file, base64: `base64 -w0 release.jks` |
+| `ANDROID_KEYSTORE_PASSWORD` | the keystore password                               |
+| `ANDROID_KEY_ALIAS`         | the key alias (e.g. `upload`)                       |
+| `ANDROID_KEY_PASSWORD`      | the key password                                    |
+
+Create the keystore once, on your own machine, and keep a backup outside GitHub (with Play App
+Signing it is the _upload_ key, which Google can reset if it is lost):
+
+```sh
+keytool -genkeypair -v -keystore release.jks -alias upload -keyalg RSA -keysize 4096 -validity 10000
+```
+
+Each build's `versionCode` is the workflow run number (always rising, as Play requires) and its
+`versionName` is `version` in `package.json`.
 
 See [CLAUDE.md](CLAUDE.md) for the code layout and conventions.
