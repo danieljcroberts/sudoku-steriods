@@ -6,6 +6,7 @@ import {
   generatePuzzle,
   type Puzzle,
 } from "./generator";
+import { eliminatedCandidatesOf } from "./rater";
 import { findConflicts, isSolved } from "./validate";
 
 /** Immutable game state. All updates return a new object. */
@@ -103,22 +104,78 @@ export function toggleNote(
 }
 
 /**
+ * What the ✎ Fill button does: note all candidates, note them after the
+ * rater's medium eliminations, or only clean up the player's own notes.
+ */
+export type FillMode = "candidates" | "eliminations" | "clean";
+export const FILL_MODES: readonly FillMode[] = [
+  "candidates",
+  "eliminations",
+  "clean",
+];
+
+/** A saved fill mode, or "candidates" for anything unknown. */
+export function parseFillMode(value: unknown): FillMode {
+  return FILL_MODES.includes(value as FillMode)
+    ? (value as FillMode)
+    : "candidates";
+}
+
+/** Digits not already in cell i's row, column or box (as a note mask). */
+function candidateMask(values: Grid, i: number): number {
+  let mask = NOTE_MASK;
+  for (const p of PEERS[i]!) mask &= ~(1 << values[p]!);
+  return mask;
+}
+
+/**
  * Fill every empty cell's notes with its candidates: the digits not already
  * in its row, column or box (counting the player's entries, right or wrong).
+ * With `eliminations`, the candidates also lose what locked candidates and
+ * naked/hidden pairs and triples rule out (see `eliminatedCandidatesOf`).
  * Existing notes in empty cells are replaced. Returns the same state if
  * nothing changes.
  */
-export function fillNotes(state: GameState): GameState {
+export function fillNotes(state: GameState, eliminations = false): GameState {
+  const reduced = eliminations ? eliminatedCandidatesOf(state.values) : null;
   let notes: number[] | null = null;
   for (let i = 0; i < CELLS; i++) {
     if (state.values[i] !== 0) continue;
-    let mask = NOTE_MASK;
-    for (const p of PEERS[i]!) mask &= ~(1 << state.values[p]!);
+    const mask = reduced ? reduced[i]! : candidateMask(state.values, i);
     if (mask === state.notes[i]) continue;
     notes ??= [...state.notes];
     notes[i] = mask;
   }
   return notes ? { ...state, notes } : state;
+}
+
+/**
+ * Remove notes that clash with a digit already placed in the same row, column
+ * or box, keeping every other note (nothing is added). Returns the same state
+ * if no note clashes.
+ */
+export function cleanNotes(state: GameState): GameState {
+  let notes: number[] | null = null;
+  for (let i = 0; i < CELLS; i++) {
+    const old = state.notes[i]!;
+    if (old === 0) continue;
+    const mask =
+      state.values[i] !== 0 ? 0 : old & candidateMask(state.values, i);
+    if (mask === old) continue;
+    notes ??= [...state.notes];
+    notes[i] = mask;
+  }
+  return notes ? { ...state, notes } : state;
+}
+
+/** How many notes `cleanNotes` (or any other change) removed. */
+export function notesRemoved(before: GameState, after: GameState): number {
+  let n = 0;
+  for (let i = 0; i < CELLS; i++) {
+    let gone = before.notes[i]! & ~after.notes[i]!;
+    for (; gone; gone &= gone - 1) n++;
+  }
+  return n;
 }
 
 /** Digits (ascending) noted in cell i. */

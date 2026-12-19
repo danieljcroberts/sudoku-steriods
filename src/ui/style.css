@@ -871,6 +871,7 @@ body {
 
 .footer {
   display: flex;
+  flex-wrap: wrap;
   justify-content: center;
   align-items: center;
   gap: 1rem;
@@ -882,7 +883,8 @@ body {
   color: var(--muted);
 }
 
-.theme {
+.theme,
+.fill-mode {
   font-size: 0.9rem;
   padding: 6px;
   border-radius: 8px;

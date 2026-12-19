@@ -147,6 +147,12 @@ class Board {
   /** Set to record what each step found in `found` (off when just rating). */
   record = false;
   found: StepInfo | null = null;
+  /**
+   * Fewest cells a locked candidate may have. The rater never meets a lone
+   * cell here (hidden singles go first), but `eliminatedCandidatesOf` places
+   * nothing, so it sets 2 to keep singles for the player to find.
+   */
+  minLocked = 1;
 
   constructor(grid: Grid) {
     this.values = [...grid];
@@ -240,13 +246,16 @@ const lockedCandidates: Step = (b) => {
       const inBox = b.cellsWith(box, d);
       const inLine = b.cellsWith(line, d);
       let progress = false;
-      if (inBox.length > 0 && inBox.every((c) => line.includes(c))) {
+      if (inBox.length >= b.minLocked && inBox.every((c) => line.includes(c))) {
         for (const c of line)
           if (!box.includes(c)) progress = b.eliminate(c, bit) || progress;
         if (progress)
           b.note(() => pattern("lockedCandidates", inBox, [d], [box], [line]));
       }
-      if (inLine.length > 0 && inLine.every((c) => box.includes(c))) {
+      if (
+        inLine.length >= b.minLocked &&
+        inLine.every((c) => box.includes(c))
+      ) {
         for (const c of box)
           if (!line.includes(c)) progress = b.eliminate(c, bit) || progress;
         if (progress)
@@ -714,4 +723,23 @@ export function nextPlacement(grid: Grid): NextPlacement | null {
 /** Candidate digits of each empty cell of `grid` (0 for filled cells). */
 export function candidatesOf(grid: Grid): number[] {
   return new Board(grid).cands;
+}
+
+/** Elimination-only techniques offered by "Fill with eliminations". */
+const FILL_ELIMINATIONS: Step[] = STEPS.filter(
+  ([t]) => TECHNIQUE_DIFFICULTY[t] === "medium",
+).map(([, step]) => step);
+
+/**
+ * Candidates of each empty cell of `grid` after the medium eliminations
+ * (locked candidates, naked/hidden pairs and triples) have been applied as
+ * often as they help, without placing any digits (0 for filled cells).
+ */
+export function eliminatedCandidatesOf(grid: Grid): number[] {
+  const b = new Board(grid);
+  b.minLocked = 2;
+  while (!b.isStuck() && FILL_ELIMINATIONS.some((step) => step(b))) {
+    // keep going until no elimination applies
+  }
+  return b.cands;
 }
