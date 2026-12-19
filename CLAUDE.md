@@ -80,7 +80,7 @@ Difficulty is the hardest solving technique a puzzle needs (`src/core/rater.ts`,
 
 Every beginner..hard puzzle can be solved by these techniques without guessing, which also proves the solution is unique. Expert puzzles are dug with `countSolutions` instead (uniqueness only) and kept when the rater gets stuck, about 1 in 2 attempts (~40 ms). The generator digs a random solved grid as far as logic of the chosen level allows, then keeps it only if it actually needs that level (about 1 in 8 attempts for hard, so a hard puzzle takes ~150 ms on a desktop). If you add a technique, add it to `STEPS` in order of difficulty and add a fixture puzzle that needs it to `rater.test.ts`.
 
-## Deploy / Android (not set up yet)
+## Deploy / Android (Android not set up yet)
 
-- Web: `dist/` is a static site. The recommended host is GitHub Pages (a Pages workflow that runs `npm ci && npm run build`).
+- Web: `dist/` is a static site. `.github/workflows/pages.yml` (added by the owner) runs `npm ci` and `./test.sh` on every push to `main` and publishes `dist/` to https://danieljcroberts.github.io/sudoku-steriods/ (repo is public, Pages Source: GitHub Actions). Agents must not edit `.github/workflows`: the factory token cannot push workflow files, so ask the owner to change it. Keep the code free of secrets: it is public.
 - Android: add `@capacitor/core` and `@capacitor/cli`, then `npx cap init` with webDir `dist`, then `npx cap add android`. Building the APK needs a JDK and the Android SDK, so do it in CI or a homelab container, not on the factory test runner.
