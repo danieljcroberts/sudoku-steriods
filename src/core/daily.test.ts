@@ -9,6 +9,7 @@ import {
   dailySeed,
   dailyStreak,
   deserializeDaily,
+  longestStreak,
   isDay,
   recordDaily,
   serializeDaily,
@@ -80,6 +81,25 @@ describe("daily puzzle", () => {
     expect(dailyStreak(r, "2026-12-20")).toBe(3);
     expect(dailyStreak(r, "2026-12-21")).toBe(0);
     expect(dailyStreak({}, "2026-12-19")).toBe(0);
+  });
+
+  it("finds the longest streak, across month and year ends", () => {
+    expect(longestStreak({})).toBe(0);
+    expect(longestStreak({ "2026-12-19": 1 })).toBe(1);
+    const r = {
+      "2025-12-30": 1,
+      "2025-12-31": 1,
+      "2026-01-01": 1,
+      "2026-01-02": 1,
+      "2026-12-17": 1,
+      "2026-12-19": 1,
+      "2026-12-20": 1,
+    };
+    expect(longestStreak(r)).toBe(4);
+    // Unaffected by key order.
+    expect(longestStreak(Object.fromEntries(Object.entries(r).reverse()))).toBe(
+      4,
+    );
   });
 
   it("saves and loads results, dropping bad entries", () => {

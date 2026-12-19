@@ -921,6 +921,35 @@ describe("app", () => {
       expect(status()).toMatch(/A new one comes tomorrow/);
     });
 
+    it("shows dailies solved, the streak and the best streak in the 🏆 panel", () => {
+      const box = () => root.querySelector<HTMLElement>(".daily-stats")!;
+      const dailyStats = () =>
+        [...box().querySelectorAll(".leaderboard-stat")].map((r) =>
+          [...r.children].map((c) => c.textContent).join(" "),
+        );
+      remount();
+      button(".leaderboard-toggle").click();
+      expect(box().hidden).toBe(true);
+
+      storage.setItem(
+        DAILY_KEY,
+        JSON.stringify({
+          "2026-12-01": 1,
+          "2026-12-02": 1,
+          "2026-12-03": 1,
+          "2026-12-20": 200,
+        }),
+      );
+      remount();
+      button(".leaderboard-toggle").click();
+      expect(box().hidden).toBe(false);
+      expect(dailyStats()).toEqual(["Solved 4", "Streak 1", "Best streak 3"]);
+      // The panel updates when today's daily is solved.
+      button(".daily-button").click();
+      solve();
+      expect(dailyStats()).toEqual(["Solved 5", "Streak 2", "Best streak 3"]);
+    });
+
     it("doesn't count a hinted daily solve", () => {
       remount();
       button(".daily-button").click();

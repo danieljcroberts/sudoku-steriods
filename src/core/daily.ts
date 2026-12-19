@@ -119,6 +119,19 @@ export function dailyStreak(results: DailyResults, today: string): number {
   return streak;
 }
 
+/** The longest run of consecutive days with the daily puzzle solved. */
+export function longestStreak(results: DailyResults): number {
+  let best = 0;
+  for (const day of Object.keys(results)) {
+    // Only count from the first day of each run.
+    if (!isDay(day) || results[addDays(day, -1)] !== undefined) continue;
+    let run = 0;
+    for (let d = day; results[d] !== undefined; d = addDays(d, 1)) run++;
+    best = Math.max(best, run);
+  }
+  return best;
+}
+
 export function serializeDaily(results: DailyResults): string {
   return JSON.stringify(results);
 }
