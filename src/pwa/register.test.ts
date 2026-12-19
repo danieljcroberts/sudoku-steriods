@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { registerServiceWorker, UPDATE_CHECK_MS } from "./register";
+import {
+  isNativeApp,
+  registerServiceWorker,
+  UPDATE_CHECK_MS,
+} from "./register";
 
 function fakeContainer(controller: unknown, update = vi.fn()) {
   const listeners: Array<() => void> = [];
@@ -102,5 +106,43 @@ describe("registerServiceWorker", () => {
     timer!();
     await flush();
     expect(update).toHaveBeenCalledTimes(1);
+  });
+
+  it("skips registration inside the Capacitor app and removes old workers", async () => {
+    const register = vi.fn(() => Promise.resolve({}));
+    const unregister = vi.fn(() => Promise.resolve(true));
+    const getRegistrations = vi.fn(() => Promise.resolve([{ unregister }]));
+    const win = { Capacitor: { isNativePlatform: () => true } };
+    expect(
+      registerServiceWorker(
+        { serviceWorker: { register, getRegistrations } },
+        { win },
+      ),
+    ).toBe(false);
+    await flush();
+    expect(register).not.toHaveBeenCalled();
+    expect(unregister).toHaveBeenCalledTimes(1);
+  });
+
+  it("still registers in a browser window without Capacitor", () => {
+    const register = vi.fn(() => Promise.resolve({}));
+    expect(
+      registerServiceWorker({ serviceWorker: { register } }, { win: {} }),
+    ).toBe(true);
+    expect(register).toHaveBeenCalled();
+  });
+});
+
+describe("isNativeApp", () => {
+  it("detects the Capacitor shell", () => {
+    expect(isNativeApp(undefined)).toBe(false);
+    expect(isNativeApp({})).toBe(false);
+    expect(isNativeApp({ Capacitor: {} })).toBe(true);
+    expect(isNativeApp({ Capacitor: { isNativePlatform: () => true } })).toBe(
+      true,
+    );
+    expect(isNativeApp({ Capacitor: { isNativePlatform: () => false } })).toBe(
+      false,
+    );
   });
 });

@@ -1,6 +1,6 @@
 import "./ui/style.css";
 import { mountApp } from "./ui/app";
-import { registerServiceWorker } from "./pwa/register";
+import { type NativeHost, registerServiceWorker } from "./pwa/register";
 import { type GenerateFn, workerGenerator } from "./ui/generate";
 
 /** Puzzles are made in a Web Worker so the page never freezes on a hard one. */
@@ -41,6 +41,7 @@ if (import.meta.env.PROD) {
     registerServiceWorker(navigator, {
       onUpdate: () => app?.showUpdate(),
       doc: document,
+      win: window as NativeHost,
     }),
   );
 }
