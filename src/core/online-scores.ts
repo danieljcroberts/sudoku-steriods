@@ -152,10 +152,50 @@ export interface OnlineSettings {
   tickets: Record<string, Ticket>;
   /** A daily solve not posted yet (e.g. made offline), by day. */
   pending: { day: string; submission: Submission } | null;
+  /**
+   * Your place on each day's board, by day: saved when a post succeeds and
+   * refreshed whenever that day's board is fetched, so past ranks show
+   * without fetching every past board.
+   */
+  ranks: Record<string, SubmitResult>;
 }
 
 export function defaultOnline(): OnlineSettings {
-  return { enabled: false, id: "", tickets: {}, pending: null };
+  return { enabled: false, id: "", tickets: {}, pending: null, ranks: {} };
+}
+
+/** Saved ranks beyond this many (the oldest days) are dropped. */
+export const KEEP_RANKS = 400;
+
+/**
+ * Settings with `day`'s place saved (the same object if nothing changed).
+ * Only the newest KEEP_RANKS days are kept.
+ */
+export function recordRank(
+  settings: OnlineSettings,
+  day: string,
+  result: SubmitResult,
+): OnlineSettings {
+  const old = settings.ranks[day];
+  if (old && old.rank === result.rank && old.total === result.total)
+    return settings;
+  const ranks = { ...settings.ranks, [day]: { ...result } };
+  const days = Object.keys(ranks).sort();
+  for (const d of days.slice(0, Math.max(0, days.length - KEEP_RANKS)))
+    delete ranks[d];
+  return { ...settings, ranks };
+}
+
+/** Your best (lowest) saved place and its day; the latest day wins ties. */
+export function bestRank(
+  ranks: Record<string, SubmitResult>,
+): (SubmitResult & { day: string }) | null {
+  let best: (SubmitResult & { day: string }) | null = null;
+  for (const day of Object.keys(ranks).sort()) {
+    const r = ranks[day]!;
+    if (!best || r.rank <= best.rank) best = { day, ...r };
+  }
+  return best;
 }
 
 /** Tickets older than this many days are dropped. */
@@ -199,6 +239,12 @@ export function deserializeOnline(text: string | null): OnlineSettings {
   if (isObject(data.pending) && isDay(data.pending.day)) {
     const submission = parseSubmission(data.pending.submission);
     if (submission) out.pending = { day: data.pending.day, submission };
+  }
+  if (isObject(data.ranks)) {
+    for (const [day, raw] of Object.entries(data.ranks)) {
+      const r = parseSubmitResult(raw);
+      if (isDay(day) && r) out.ranks[day] = r;
+    }
   }
   return out;
 }

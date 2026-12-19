@@ -2609,6 +2609,14 @@ describe("online daily leaderboard", () => {
     );
     expect(root.querySelector(".online-list .you")).not.toBeNull();
     expect(onlineStatus()).toBe("You're #2 of 2 today.");
+    // The place is saved, and shown with the daily stats.
+    expect(app.getOnline().ranks).toEqual({ [MONDAY]: { rank: 2, total: 2 } });
+    expect(JSON.parse(storage.getItem(ONLINE_KEY)!).ranks[MONDAY]).toEqual({
+      rank: 2,
+      total: 2,
+    });
+    const bestOnline = [...root.querySelectorAll(".daily-stats div")].at(-1)!;
+    expect(bestOnline.textContent).toBe("Best online#2 of 2");
     // Your own solves are still a tab away.
     button('.leaderboard-tab[data-difficulty="easy"]').click();
     expect(root.querySelector<HTMLElement>(".online")!.hidden).toBe(true);
@@ -2660,6 +2668,8 @@ describe("online daily leaderboard", () => {
       expect(rows()).toEqual(["#15:00Ada", "#26:40Dan (you)"]),
     );
     expect(onlineStatus()).toBe("You were #2 of 2 on Sun 20 Dec.");
+    // Fetching a board saves your place on it (you posted from elsewhere).
+    expect(app.getOnline().ranks[SUNDAY]).toEqual({ rank: 2, total: 2 });
     expect(requests).toContain(
       `GET https://live.test/scores/${SUNDAY}?id=${app.getOnline().id}`,
     );
@@ -2680,6 +2690,31 @@ describe("online daily leaderboard", () => {
     prev.click();
     app.openBoard("online");
     expect(day()).toBe("Today");
+  });
+
+  it("shows your saved place when a past board can't be fetched", async () => {
+    storage.setItem(
+      ONLINE_KEY,
+      JSON.stringify({
+        enabled: true,
+        id: "bbbb2222",
+        ranks: { "2026-12-20": { rank: 3, total: 17 } },
+      }),
+    );
+    storage.setItem(DAILY_KEY, JSON.stringify({ "2026-12-20": 300 }));
+    reachable = false;
+    mount();
+    app.openBoard("online");
+    const stats = [...root.querySelectorAll(".daily-stats div")].map(
+      (s) => s.textContent,
+    );
+    expect(stats.at(-1)).toBe("Best online#3 of 17");
+    button(".online-prev").click();
+    await vi.waitFor(() =>
+      expect(onlineStatus()).toBe(
+        "Couldn't reach the online board. Check your connection. Your place when last seen: #3 of 17.",
+      ),
+    );
   });
 
   it("doesn't post without opting in, but can post right after", async () => {
