@@ -113,6 +113,7 @@ import {
   dailyGameFrom,
   dailySeed,
   dailyStreak,
+  longestStreak,
   deserializeDaily,
   isDay,
   recordDaily,
@@ -606,6 +607,13 @@ export function mountApp(
     "leaderboard-empty",
     "No solves yet. Finish a puzzle to get on the board.",
   );
+  // Daily puzzle totals: not tied to a tab, shown once any daily is solved.
+  const dailyBox = el("div", "daily-stats");
+  const dailyStats = el("dl", "leaderboard-stats");
+  dailyBox.append(
+    el("h3", "daily-stats-title", "📅 Daily puzzles"),
+    dailyStats,
+  );
   const closeBoard = el("button", "leaderboard-close", "Close");
   closeBoard.type = "button";
   boardPanel.append(
@@ -615,6 +623,7 @@ export function mountApp(
     boardList,
     boardEmpty,
     onlineBox,
+    dailyBox,
     closeBoard,
   );
 
@@ -1107,11 +1116,29 @@ export function mountApp(
     }
   }
 
+  function renderDailyStats(): void {
+    const solved = Object.keys(dailyResults).length;
+    dailyBox.hidden = solved === 0;
+    if (solved === 0) return;
+    dailyStats.replaceChildren(
+      boardStat("Solved", String(solved)),
+      boardStat("Streak", String(dailyStreak(dailyResults, today()))),
+      boardStat("Best streak", String(longestStreak(dailyResults))),
+    );
+  }
+
+  function boardStat(label: string, value: string): HTMLElement {
+    const item = el("div", "leaderboard-stat");
+    item.append(el("dt", "", label), el("dd", "", value));
+    return item;
+  }
+
   function renderLeaderboard(): void {
     for (const [d, tab] of tabButtons) {
       tab.setAttribute("aria-selected", String(d === boardTab));
     }
     onlineTab.setAttribute("aria-selected", String(boardTab === "online"));
+    renderDailyStats();
     const tab = boardTab;
     const isOnline = tab === "online";
     onlineBox.hidden = !isOnline;
@@ -1129,15 +1156,10 @@ export function mountApp(
     const level = stats[tab];
     const average = averageTime(level);
     const best = bestTimes[tab] ?? entries[0]?.seconds;
-    const stat = (label: string, value: string) => {
-      const item = el("div", "leaderboard-stat");
-      item.append(el("dt", "", label), el("dd", "", value));
-      return item;
-    };
     boardStats.replaceChildren(
-      stat("Solved", String(level?.solved ?? 0)),
-      stat("Average", average === null ? "–" : formatTime(average)),
-      stat("Best", best === undefined ? "–" : formatTime(best)),
+      boardStat("Solved", String(level?.solved ?? 0)),
+      boardStat("Average", average === null ? "–" : formatTime(average)),
+      boardStat("Best", best === undefined ? "–" : formatTime(best)),
     );
     boardStats.hidden = !level && best === undefined;
     boardList.replaceChildren(

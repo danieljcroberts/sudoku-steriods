@@ -728,6 +728,13 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+.daily-stats-title {
+  margin: 4px 0;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
 .leaderboard-list {
   margin: 0;
   padding: 0;
