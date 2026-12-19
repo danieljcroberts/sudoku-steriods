@@ -24,4 +24,24 @@ describe("Android (Capacitor) setup", () => {
     expect(workflow).toContain("app-debug.apk");
     expect(workflow).not.toMatch(/\t/);
   });
+
+  it("CI workflow builds a signed release AAB when the keystore secrets are set", () => {
+    expect(workflow).toContain("bundleRelease");
+    expect(workflow).toContain("app-release.aab");
+    for (const secret of [
+      "ANDROID_KEYSTORE_BASE64",
+      "ANDROID_KEYSTORE_PASSWORD",
+      "ANDROID_KEY_ALIAS",
+      "ANDROID_KEY_PASSWORD",
+    ]) {
+      expect(workflow).toContain(`\${{ secrets.${secret} }}`);
+    }
+    // Release steps are skipped (not failed) when no keystore is configured.
+    expect(workflow).toContain("if: env.ANDROID_KEYSTORE_BASE64 != ''");
+    // The keystore is written outside the workspace and removed afterwards.
+    expect(workflow).toContain('KEYSTORE="$RUNNER_TEMP/');
+    expect(workflow).toMatch(/trap 'rm -f "\$KEYSTORE"' EXIT/);
+    // Every upload needs a higher versionCode.
+    expect(workflow).toContain("versionCode ${GITHUB_RUN_NUMBER}");
+  });
 });
