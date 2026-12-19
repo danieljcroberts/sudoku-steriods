@@ -7,6 +7,7 @@ import assetLinksJson from "../public/.well-known/assetlinks.json?raw";
 import twaWorkflow from "../.github/workflows/twa.yml?raw";
 import webManifestJson from "../public/manifest.webmanifest?raw";
 import packageJson from "../package.json?raw";
+import { FINGERPRINTS_REQUIRED_FROM } from "../scripts/assetlinks.ts";
 
 describe("Android (Capacitor) setup", () => {
   const config = JSON.parse(capacitorConfig) as Record<string, unknown>;
@@ -138,6 +139,16 @@ describe("Play Store TWA (Bubblewrap) setup", () => {
     }
     const fps = link!.target.sha256_cert_fingerprints;
     expect(new Set(fps).size).toBe(fps.length);
+  });
+
+  it("assetlinks.json has a fingerprint once the app is on Play", () => {
+    // Before the first upload there is no app-signing key to list, so an empty
+    // list is fine; any later release without one would show a browser bar.
+    if (twa.appVersionCode < FINGERPRINTS_REQUIRED_FROM) return;
+    expect(
+      links[0]!.target.sha256_cert_fingerprints,
+      "Add Play's App integrity snippet: npm run assetlinks -- play.json (README, Play Store step 3)",
+    ).not.toEqual([]);
   });
 
   it("CI workflow builds with a pinned Bubblewrap and keeps the keystore out of the repo", () => {
