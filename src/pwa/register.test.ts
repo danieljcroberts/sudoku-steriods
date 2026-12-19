@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  deleteOldCaches,
   isNativeApp,
   registerServiceWorker,
   UPDATE_CHECK_MS,
@@ -124,12 +125,72 @@ describe("registerServiceWorker", () => {
     expect(unregister).toHaveBeenCalledTimes(1);
   });
 
-  it("still registers in a browser window without Capacitor", () => {
+  it("deletes the old worker's caches inside the Capacitor app", async () => {
+    const caches = fakeCaches(["sudoku-steriods-abc123", "other-cache"]);
     const register = vi.fn(() => Promise.resolve({}));
+    registerServiceWorker(
+      { serviceWorker: { register } },
+      { win: { Capacitor: {} }, caches },
+    );
+    await flush();
+    expect(caches.delete).toHaveBeenCalledTimes(1);
+    expect(caches.delete).toHaveBeenCalledWith("sudoku-steriods-abc123");
+  });
+
+  it("deletes old caches in the app even without service worker support", async () => {
+    const caches = fakeCaches(["sudoku-steriods-1"]);
+    expect(registerServiceWorker({}, { win: { Capacitor: {} }, caches })).toBe(
+      false,
+    );
+    await flush();
+    expect(caches.delete).toHaveBeenCalledWith("sudoku-steriods-1");
+  });
+
+  it("still registers in a browser window without Capacitor", async () => {
+    const register = vi.fn(() => Promise.resolve({}));
+    const caches = fakeCaches(["sudoku-steriods-abc123"]);
     expect(
-      registerServiceWorker({ serviceWorker: { register } }, { win: {} }),
+      registerServiceWorker(
+        { serviceWorker: { register } },
+        { win: {}, caches },
+      ),
     ).toBe(true);
     expect(register).toHaveBeenCalled();
+    await flush();
+    expect(caches.keys).not.toHaveBeenCalled();
+    expect(caches.delete).not.toHaveBeenCalled();
+  });
+});
+
+function fakeCaches(names: string[]) {
+  return {
+    keys: vi.fn(() => Promise.resolve(names)),
+    delete: vi.fn(() => Promise.resolve(true)),
+  };
+}
+
+describe("deleteOldCaches", () => {
+  it("deletes only this app's caches and returns their names", async () => {
+    const caches = fakeCaches(["sudoku-steriods-a", "x", "sudoku-steriods-b"]);
+    expect(await deleteOldCaches(caches)).toEqual([
+      "sudoku-steriods-a",
+      "sudoku-steriods-b",
+    ]);
+    expect(caches.delete).toHaveBeenCalledTimes(2);
+  });
+
+  it("never throws", async () => {
+    expect(await deleteOldCaches(undefined)).toEqual([]);
+    const failing = {
+      keys: vi.fn(() => Promise.reject(new Error("denied"))),
+      delete: vi.fn(),
+    };
+    expect(await deleteOldCaches(failing)).toEqual([]);
+    const badDelete = {
+      keys: vi.fn(() => Promise.resolve(["sudoku-steriods-a"])),
+      delete: vi.fn(() => Promise.reject(new Error("denied"))),
+    };
+    expect(await deleteOldCaches(badDelete)).toEqual([]);
   });
 });
 

@@ -45,6 +45,7 @@ if (import.meta.env.PROD) {
       onUpdate: () => app?.showUpdate(),
       doc: document,
       win: window as NativeHost,
+      caches: "caches" in window ? window.caches : undefined,
     }),
   );
 }
