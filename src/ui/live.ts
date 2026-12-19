@@ -1,6 +1,10 @@
 import {
   type ClientMessage,
   parseServerMessage,
+  PING,
+  PING_INTERVAL_MS,
+  PONG,
+  PONG_TIMEOUT_MS,
   type ServerMessage,
 } from "../core/live";
 
@@ -40,7 +44,11 @@ export function roomUrl(server: string, room: string, id: string): string {
 
 /**
  * A WebSocket to one room that reconnects by itself when it drops, and keeps
- * messages sent while offline until it is back.
+ * messages sent while offline until it is back. It pings the relay every
+ * PING_INTERVAL_MS; once the relay has answered a ping on a socket, a ping
+ * with no reply within PONG_TIMEOUT_MS counts as a drop, so a phone that
+ * silently lost its network reconnects within seconds instead of waiting for
+ * the browser to notice.
  */
 export class LiveConnection {
   private socket: SocketLike | null = null;
@@ -48,6 +56,10 @@ export class LiveConnection {
   private closed = false;
   private retries = 0;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
+  private pingTimer: ReturnType<typeof setInterval> | null = null;
+  private pongTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The relay has answered a ping on this socket (so it understands them). */
+  private heartbeat = false;
   connected = false;
 
   constructor(private options: LiveConnectionOptions) {
@@ -64,6 +76,7 @@ export class LiveConnection {
   close(): void {
     this.closed = true;
     if (this.retryTimer !== null) clearTimeout(this.retryTimer);
+    this.stopHeartbeat();
     const s = this.socket;
     this.socket = null;
     if (s) {
@@ -90,22 +103,65 @@ export class LiveConnection {
       const queued = this.queue;
       this.queue = [];
       for (const text of queued) socket.send(text);
+      this.startHeartbeat(socket);
       this.options.onStatus(true);
     };
     socket.onmessage = (e) => {
       if (typeof e.data !== "string") return;
+      // Anything from the relay shows the link is alive.
+      if (this.pongTimer !== null) clearTimeout(this.pongTimer);
+      this.pongTimer = null;
+      if (e.data === PONG) {
+        this.heartbeat = true;
+        return;
+      }
       const message = parseServerMessage(e.data);
       if (message) this.options.onMessage(message);
     };
     socket.onerror = () => socket.close();
-    socket.onclose = () => {
-      if (this.socket !== socket) return;
-      this.socket = null;
-      const was = this.connected;
-      this.connected = false;
-      if (was) this.options.onStatus(false);
-      this.retry();
+    socket.onclose = () => this.dropped(socket);
+  }
+
+  /** `socket` is gone: say so and try again. */
+  private dropped(socket: SocketLike): void {
+    if (this.socket !== socket) return;
+    this.socket = null;
+    this.stopHeartbeat();
+    const was = this.connected;
+    this.connected = false;
+    if (was) this.options.onStatus(false);
+    this.retry();
+  }
+
+  private startHeartbeat(socket: SocketLike): void {
+    this.stopHeartbeat();
+    const ping = () => {
+      if (this.socket !== socket || socket.readyState !== OPEN) return;
+      socket.send(PING);
+      if (this.heartbeat && this.pongTimer === null) {
+        this.pongTimer = setTimeout(() => {
+          this.pongTimer = null;
+          // No answer: give up on this socket without waiting for its close.
+          socket.onclose = socket.onmessage = socket.onerror = null;
+          socket.onopen = null;
+          try {
+            socket.close();
+          } catch {
+            // Already closing.
+          }
+          this.dropped(socket);
+        }, PONG_TIMEOUT_MS);
+      }
     };
+    ping();
+    this.pingTimer = setInterval(ping, PING_INTERVAL_MS);
+  }
+
+  private stopHeartbeat(): void {
+    if (this.pingTimer !== null) clearInterval(this.pingTimer);
+    if (this.pongTimer !== null) clearTimeout(this.pongTimer);
+    this.pingTimer = this.pongTimer = null;
+    this.heartbeat = false;
   }
 
   private retry(): void {

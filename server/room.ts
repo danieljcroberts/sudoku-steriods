@@ -4,6 +4,7 @@ import {
   parseClientMessage,
   PROTOCOL_VERSION,
   type RelayedMessage,
+  STALE_MS,
   type ServerMessage,
 } from "../src/core/live";
 
@@ -111,6 +112,33 @@ export class Room {
         changed = false;
     }
     return { out: send(relayed), changed };
+  }
+}
+
+/**
+ * Which connections have gone quiet. Only connections that have pinged (see
+ * PING in core/live.ts) are watched, so older clients that never ping are
+ * never dropped. The Worker sweeps on every message, so a dead phone is
+ * noticed as soon as anyone else in the room pings.
+ */
+export class Heartbeats<K> {
+  private last = new Map<K, number>();
+
+  /** Connection `key` sent something at `now` (`ping`: a heartbeat). */
+  seen(key: K, now: number, ping: boolean): void {
+    if (ping || this.last.has(key)) this.last.set(key, now);
+  }
+
+  forget(key: K): void {
+    this.last.delete(key);
+  }
+
+  /** Watched connections silent for more than STALE_MS (and forgets them). */
+  stale(now: number): K[] {
+    const out: K[] = [];
+    for (const [key, at] of this.last) if (now - at > STALE_MS) out.push(key);
+    for (const key of out) this.last.delete(key);
+    return out;
   }
 }
 

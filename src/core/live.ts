@@ -110,6 +110,21 @@ export type ServerMessage =
 
 /** Longest message accepted, in characters. */
 export const MAX_MESSAGE = 2048;
+
+/**
+ * Heartbeat: clients send the plain text PING every PING_INTERVAL_MS and the
+ * relay answers that socket alone with PONG. They aren't JSON, so code from
+ * before the heartbeat drops them (no version bump): a client only starts
+ * timing out pongs once the relay has answered one, and the relay only
+ * watches sockets that have pinged.
+ */
+export const PING = "ping";
+export const PONG = "pong";
+export const PING_INTERVAL_MS = 10_000;
+/** No reply (pong or anything else) this long after a ping: the link is dead. */
+export const PONG_TIMEOUT_MS = 5_000;
+/** The relay drops a pinging socket that has sent nothing for this long. */
+export const STALE_MS = 3 * PING_INTERVAL_MS;
 /** Letters used in room codes (no I or O, which look like 1 and 0). */
 const CODE_LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ";
 export const CODE_LENGTH = 4;
