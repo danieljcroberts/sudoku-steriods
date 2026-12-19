@@ -22,7 +22,9 @@ export type Technique =
   | "swordfish"
   | "xyzWing"
   | "simpleColouring"
-  | "xChain";
+  | "xChain"
+  | "xyChain"
+  | "forcingChain";
 
 /** Which difficulty each technique belongs to. */
 export const TECHNIQUE_DIFFICULTY: Record<Technique, Difficulty> = {
@@ -39,6 +41,10 @@ export const TECHNIQUE_DIFFICULTY: Record<Technique, Difficulty> = {
   xyzWing: "expert",
   simpleColouring: "expert",
   xChain: "expert",
+  // Hint-only (HINT_STEPS): the rater doesn't use these, so ratings and the
+  // generator are unchanged and puzzles needing them stay "extreme".
+  xyChain: "extreme",
+  forcingChain: "extreme",
 };
 
 /**
@@ -124,7 +130,8 @@ export interface StepInfo {
   technique: Technique;
   /**
    * The cells that make the pattern (for singles: the cell filled), sorted,
-   * except for wings, which list the pivot first.
+   * except for wings, which list the pivot first, forcing chains, which list
+   * the tried cell first, and XY-chains, which are in chain order.
    */
   cells: number[];
   /** The digits the pattern is about. */
@@ -573,6 +580,136 @@ const xChain: Step = (b) => {
   return false;
 };
 
+/**
+ * XY-chain: a chain of cells with two candidates each, every cell seeing the
+ * next and sharing one digit with it. If the first cell isn't z, its other
+ * digit is forced, which forces the next cell, and so on until the last cell
+ * is z. So one end is z, and a cell that sees both ends can't be z.
+ */
+const xyChain: Step = (b) => {
+  const pairs: number[] = [];
+  for (let c = 0; c < CELLS; c++)
+    if (popcount(b.cands[c]!) === 2) pairs.push(c);
+  for (const s of pairs) {
+    for (const z of digitsOf(b.cands[s]!)) {
+      const bit = 1 << z;
+      // Breadth-first over (cell, digit that cell must be if s isn't z).
+      const parent = new Map<number, number>(); // key = cell * 10 + digit
+      const first = s * 10 + lowestDigit(b.cands[s]! & ~bit);
+      parent.set(first, -1);
+      const queue = [first];
+      while (queue.length) {
+        const key = queue.shift()!;
+        const c = Math.floor(key / 10);
+        const on = key % 10;
+        for (const n of pairs) {
+          if (n === s || !PEER_SETS[c]!.has(n)) continue;
+          const m = b.cands[n]!;
+          if (!(m & (1 << on))) continue;
+          const next = lowestDigit(m & ~(1 << on));
+          const nk = n * 10 + next;
+          if (parent.has(nk) || onPath(parent, key, n)) continue;
+          parent.set(nk, key);
+          queue.push(nk);
+          if (next !== z) continue;
+          // s or n is z, so cells seeing both aren't.
+          let progress = false;
+          for (const x of PEERS[s]!) {
+            if (x !== n && PEER_SETS[n]!.has(x))
+              progress = b.eliminate(x, bit) || progress;
+          }
+          if (progress) {
+            b.note(() => {
+              const chain: number[] = [];
+              for (let k = nk; k !== -1; k = parent.get(k)!)
+                chain.push(Math.floor(k / 10));
+              return {
+                ...pattern("xyChain", [], [z], [], []),
+                cells: chain.reverse(), // in chain order (hint texts name the ends)
+              };
+            });
+            return true;
+          }
+        }
+      }
+    }
+  }
+  return false;
+};
+
+/** Whether cell n is already on the XY-chain path that ends at `key`. */
+function onPath(parent: Map<number, number>, key: number, n: number): boolean {
+  for (let k = key; k !== -1; k = parent.get(k)!) {
+    if (Math.floor(k / 10) === n) return true;
+  }
+  return false;
+}
+
+/**
+ * Forcing chain (by contradiction): try a candidate and fill in only the
+ * singles that follow. If that leaves a cell with no digit, or a digit with no
+ * place in a row, column or box, the candidate is wrong. Cells with the fewest
+ * candidates are tried first. The pattern is the tried cell and the cell that
+ * ran out of digits; or the tried cell alone, with the unit (`units`) and the
+ * digit (second in `digits`) that ran out of places.
+ */
+const forcingChain: Step = (b) => {
+  const open: number[] = [];
+  for (let c = 0; c < CELLS; c++) if (b.cands[c]) open.push(c);
+  open.sort((x, y) => popcount(b.cands[x]!) - popcount(b.cands[y]!) || x - y);
+  for (const c of open) {
+    for (const d of digitsOf(b.cands[c]!)) {
+      const dead = deadEndAfter(b, c, d);
+      if (!dead) continue;
+      b.eliminate(c, 1 << d);
+      b.note(() => ({
+        ...pattern(
+          "forcingChain",
+          [],
+          dead.unit === undefined ? [d] : [d, dead.digit!],
+          dead.unit === undefined ? [] : [dead.unit],
+          [],
+        ),
+        // The tried cell first (hint texts name it).
+        cells: dead.cell === undefined ? [c] : [c, dead.cell],
+      }));
+      return true;
+    }
+  }
+  return false;
+};
+
+/**
+ * Place d in cell c on a copy of the board and apply singles until nothing
+ * changes. Returns where it broke down: a cell with no candidates left, or a
+ * unit (with the digit) where a digit has no place; null if it didn't.
+ */
+function deadEndAfter(
+  b: Board,
+  c: number,
+  d: number,
+): { cell?: number; unit?: number; digit?: number } | null {
+  const t = new Board(b.values);
+  t.cands = [...b.cands];
+  t.place(c, d);
+  for (;;) {
+    for (let i = 0; i < CELLS; i++) {
+      if (t.values[i] === 0 && t.cands[i] === 0) return { cell: i };
+    }
+    for (let u = 0; u < UNITS.length; u++) {
+      let placed = 0;
+      let possible = 0;
+      for (const x of UNITS[u]!) {
+        placed |= 1 << t.values[x]!;
+        possible |= t.cands[x]!;
+      }
+      const missing = ALL & ~placed & ~possible;
+      if (missing) return { unit: u, digit: lowestDigit(missing) };
+    }
+    if (!nakedSingle(t) && !hiddenSingle(t)) return null;
+  }
+}
+
 function digitsOf(mask: number): number[] {
   const out: number[] = [];
   for (let d = 1; d <= 9; d++) if (mask & (1 << d)) out.push(d);
@@ -632,6 +769,16 @@ const STEPS: [Technique, Step][] = [
   ["xyzWing", xyzWing],
   ["simpleColouring", simpleColouring],
   ["xChain", xChain],
+];
+
+/**
+ * What hints may use: the rater's techniques, then chains it leaves out so
+ * extreme puzzles still get a logical hint before falling back to a guess.
+ */
+const HINT_STEPS: [Technique, Step][] = [
+  ...STEPS,
+  ["xyChain", xyChain],
+  ["forcingChain", forcingChain],
 ];
 
 /**
@@ -697,8 +844,9 @@ export interface NextPlacement {
 }
 
 /**
- * Walk the rater's steps from `grid` until one fills a cell. Returns null if
- * the grid is invalid, full, or the techniques get stuck before filling one.
+ * Walk the rater's steps (plus the hint-only chains in HINT_STEPS) from
+ * `grid` until one fills a cell. Returns null if the grid is invalid, full,
+ * or the techniques get stuck before filling one.
  */
 export function nextPlacement(grid: Grid): NextPlacement | null {
   if (grid.length !== CELLS || hasConflicts(grid)) return null;
@@ -706,7 +854,7 @@ export function nextPlacement(grid: Grid): NextPlacement | null {
   b.record = true;
   const before: StepInfo[] = [];
   while (!b.isFilled() && !b.isStuck()) {
-    if (!STEPS.some(([, step]) => step(b))) return null;
+    if (!HINT_STEPS.some(([, step]) => step(b))) return null;
     const found = b.take();
     if (!found) return null;
     if (found.place) {
