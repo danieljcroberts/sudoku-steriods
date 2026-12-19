@@ -1,3 +1,11 @@
+import { CACHE_PREFIX } from "./sw";
+
+/** The parts of `window.caches` (CacheStorage) we need, so tests can pass a fake. */
+export interface CacheStorageLike {
+  keys(): Promise<ReadonlyArray<string>>;
+  delete(name: string): Promise<boolean>;
+}
+
 /** The parts of a ServiceWorkerRegistration we need. */
 export interface RegistrationLike {
   update(): Promise<unknown>;
@@ -54,6 +62,28 @@ export interface RegisterOptions {
   every?: (fn: () => void, ms: number) => unknown;
   /** The window, checked for Capacitor (default: none, i.e. a browser). */
   win?: NativeHost;
+  /** Cache Storage, cleared of the old worker's caches inside the native app. */
+  caches?: CacheStorageLike;
+}
+
+/**
+ * Deletes the Cache Storage entries our service worker created (names starting
+ * with CACHE_PREFIX), leaving anything else alone. Never throws.
+ */
+export async function deleteOldCaches(
+  caches: CacheStorageLike | undefined,
+): Promise<string[]> {
+  if (!caches) return [];
+  try {
+    const names = (await caches.keys()).filter((k) =>
+      k.startsWith(CACHE_PREFIX),
+    );
+    await Promise.all(names.map((k) => caches.delete(k)));
+    return names;
+  } catch {
+    // Not allowed or already gone: the app works either way.
+    return [];
+  }
 }
 
 /**
@@ -61,7 +91,8 @@ export interface RegisterOptions {
  * when service workers aren't supported, or inside the Capacitor app: there
  * the files are already bundled in the APK, and a second cache could serve
  * stale assets after an app update. Any worker an older APK registered is
- * unregistered there; its leftover caches are then never read. Registration errors are logged, never
+ * unregistered there and its leftover caches are deleted to free the space.
+ * Registration errors are logged, never
  * thrown: the game must work without offline support.
  *
  * The service worker activates new versions at once (skipWaiting + claim), so
@@ -76,8 +107,10 @@ export function registerServiceWorker(
   options: RegisterOptions = {},
 ): boolean {
   const sw = nav.serviceWorker;
-  if (!sw) return false;
   if (isNativeApp(options.win)) {
+    // Caches can outlive their worker, so clear them even without one.
+    void deleteOldCaches(options.caches);
+    if (!sw) return false;
     sw.getRegistrations?.()
       .then((regs) => Promise.all(regs.map((r) => r.unregister())))
       .catch(() => {
@@ -85,6 +118,7 @@ export function registerServiceWorker(
       });
     return false;
   }
+  if (!sw) return false;
   const hadController = Boolean(sw.controller);
   let notified = false;
   sw.addEventListener?.("controllerchange", () => {
