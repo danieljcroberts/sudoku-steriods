@@ -10,6 +10,8 @@ import {
 import type { Difficulty } from "./generator";
 import {
   BEGINNER_CLUES,
+  candidatesOf,
+  eliminatedCandidatesOf,
   nextPlacement,
   rateDifficulty,
   ratePuzzle,
@@ -189,5 +191,36 @@ describe("nextPlacement", () => {
     const bad = parseGrid(EASY_PUZZLE);
     bad[2] = 5;
     expect(nextPlacement(bad)).toBeNull();
+  });
+});
+
+describe("eliminatedCandidatesOf", () => {
+  it("removes what medium eliminations rule out, never the answer", () => {
+    const [puzzle, answer] = EXPERT_NEEDS.simpleColouring.split(" ");
+    const grid = parseGrid(puzzle!);
+    const solution = parseGrid(answer!);
+    const plain = candidatesOf(grid);
+    const reduced = eliminatedCandidatesOf(grid);
+    expect(reduced.some((m, i) => m !== plain[i])).toBe(true);
+    for (let i = 0; i < 81; i++) {
+      expect(reduced[i]! & ~plain[i]!).toBe(0);
+      if (grid[i] === 0) expect(reduced[i]! & (1 << solution[i]!)).not.toBe(0);
+      else expect(reduced[i]).toBe(0);
+    }
+  });
+
+  it("doesn't use lone cells as locked candidates (they are singles)", () => {
+    // Otherwise every hidden single would cascade and solve the puzzle.
+    const grid = parseGrid(EASY_PUZZLE);
+    const reduced = eliminatedCandidatesOf(grid);
+    const open = reduced.filter((m) => m & (m - 1)).length;
+    expect(open).toBeGreaterThan(30);
+    // Ratings are unchanged: it uses its own board.
+    expect(ratePuzzle(grid).difficulty).toBe("easy");
+  });
+
+  it("finds nothing when no medium pattern applies", () => {
+    const grid = parseGrid(HARD_PUZZLE);
+    expect(eliminatedCandidatesOf(grid)).toEqual(candidatesOf(grid));
   });
 });

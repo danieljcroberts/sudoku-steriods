@@ -11,6 +11,7 @@ import { dailyGame, dailySeed } from "../core/daily";
 import { type Difficulty, generatePuzzle } from "../core/generator";
 import type { GenerateFn } from "./generate";
 import {
+  fillNotes,
   newGame,
   notesOf,
   serializeGame,
@@ -25,6 +26,7 @@ import {
   type AppHandle,
   BEST_TIMES_KEY,
   DAILY_KEY,
+  FILL_KEY,
   HISTORY_KEY,
   LEADERBOARD_KEY,
   STATS_KEY,
@@ -194,6 +196,49 @@ describe("app", () => {
     expect(app.getState().notes[2]).toBe(0);
     button(".redo").click();
     expect(app.getState().notes).toEqual(state.notes);
+  });
+
+  it("fills notes after eliminations when picked in the footer", () => {
+    const picker = root.querySelector<HTMLSelectElement>(".fill-mode")!;
+    expect(picker.value).toBe("candidates");
+    picker.value = "eliminations";
+    picker.dispatchEvent(new Event("change"));
+    expect(storage.getItem(FILL_KEY)).toBe("eliminations");
+    const before = app.getState();
+    key("f");
+    expect(app.getState().notes).toEqual(fillNotes(before, true).notes);
+    expect(app.getState().notes).not.toEqual(fillNotes(before).notes);
+    expect(root.querySelector(".status")!.textContent).toMatch(
+      /minus eliminations/,
+    );
+    // The choice is remembered.
+    app.destroy();
+    app = mountApp(root, { storage });
+    expect(root.querySelector<HTMLSelectElement>(".fill-mode")!.value).toBe(
+      "eliminations",
+    );
+  });
+
+  it("only cleans up clashing notes in clean-up mode", () => {
+    const status = () => root.querySelector(".status")!.textContent;
+    const picker = root.querySelector<HTMLSelectElement>(".fill-mode")!;
+    picker.value = "clean";
+    picker.dispatchEvent(new Event("change"));
+    expect(button(".fill-notes").textContent).toBe("✎ Clean");
+    key("f");
+    expect(status()).toMatch(/No notes clash/);
+    cell(2).click();
+    key("n");
+    key("1"); // a candidate: kept
+    key("5"); // 5 is in row 0: removed
+    key("8"); // 8 is in column 2: removed
+    key("n");
+    button(".fill-notes").click();
+    expect(notesOf(app.getState(), 2)).toEqual([1]);
+    expect(app.getState().notes.filter((n) => n !== 0)).toHaveLength(1);
+    expect(status()).toBe("✎ Removed 2 wrong notes. Undo puts them back.");
+    button(".undo").click();
+    expect(notesOf(app.getState(), 2)).toEqual([1, 5, 8]);
   });
 
   it("reports mistakes on check", () => {

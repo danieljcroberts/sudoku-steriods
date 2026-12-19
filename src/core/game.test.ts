@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { knownGame } from "./fixtures";
+import { parseGrid } from "./board";
+import { EXPERT_NEEDS, knownGame } from "./fixtures";
 import {
   addTime,
   clearCell,
   deserializeGame,
+  cleanNotes,
   fillNotes,
+  notesRemoved,
+  parseFillMode,
   formatTime,
   hasProgress,
   hintsUsed,
@@ -223,5 +227,53 @@ describe("game", () => {
     const filled = fillNotes(setCell(knownGame(), 2, 4));
     expect(filled.notes[2]).toBe(0);
     expect(notesOf(filled, 3)).not.toContain(4); // same row
+  });
+
+  it("fills notes after the medium eliminations when asked", () => {
+    const [puzzle, answer] = EXPERT_NEEDS.simpleColouring.split(" ");
+    const givens = parseGrid(puzzle!);
+    const g = {
+      ...knownGame(),
+      givens,
+      values: [...givens],
+      solution: parseGrid(answer!),
+    };
+    const plain = fillNotes(g);
+    const reduced = fillNotes(g, true);
+    let fewer = 0;
+    for (let i = 0; i < 81; i++) {
+      // Only ever removes candidates, and never the answer.
+      expect(reduced.notes[i]! & ~plain.notes[i]!).toBe(0);
+      if (g.values[i] === 0) {
+        expect(notesOf(reduced, i)).toContain(g.solution[i]);
+        if (reduced.notes[i] !== plain.notes[i]) fewer++;
+      }
+    }
+    expect(fewer).toBeGreaterThan(0);
+    expect(fillNotes(reduced, true)).toBe(reduced);
+    // Plain fill puts the eliminated candidates back.
+    expect(fillNotes(reduced)).toEqual(plain);
+  });
+
+  it("cleans up notes that clash with placed digits", () => {
+    let g = knownGame();
+    g = toggleNote(g, 2, 1); // a candidate: kept
+    g = toggleNote(g, 2, 5); // 5 is in row 0: removed
+    g = toggleNote(g, 2, 8); // 8 is in column 2: removed
+    g = toggleNote(g, 3, 6); // a candidate: kept
+    const cleaned = cleanNotes(g);
+    expect(notesOf(cleaned, 2)).toEqual([1]);
+    expect(notesOf(cleaned, 3)).toEqual([6]);
+    expect(notesRemoved(g, cleaned)).toBe(2);
+    expect(cleanNotes(cleaned)).toBe(cleaned); // nothing left to clean
+    // It never adds notes.
+    expect(cleaned.notes.filter((m) => m !== 0)).toHaveLength(2);
+  });
+
+  it("reads saved fill modes", () => {
+    expect(parseFillMode("eliminations")).toBe("eliminations");
+    expect(parseFillMode("clean")).toBe("clean");
+    expect(parseFillMode(null)).toBe("candidates");
+    expect(parseFillMode("bogus")).toBe("candidates");
   });
 });

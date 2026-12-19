@@ -24,7 +24,12 @@ import {
   serializeGame,
   setCell,
   toggleNote,
+  cleanNotes,
+  type FillMode,
+  FILL_MODES,
   fillNotes,
+  notesRemoved,
+  parseFillMode,
   useHint,
 } from "../core/game";
 import { type Difficulty, DIFFICULTIES, type Puzzle } from "../core/generator";
@@ -145,6 +150,8 @@ export const STATS_KEY = "sudoku-steriods:stats";
 export const DAILY_KEY = "sudoku-steriods:daily";
 /** The chosen colour theme (see core/theme.ts). */
 export const THEME_KEY = "sudoku-steriods:theme";
+/** What the ✎ Fill button does (see FillMode in core/game.ts). */
+export const FILL_KEY = "sudoku-steriods:fill";
 /** The player's name for challenge links (optional). */
 export const NAME_KEY = "sudoku-steriods:name";
 /** The live room being played in, so a reload rejoins it. */
@@ -264,6 +271,27 @@ export interface AppOptions {
   generate?: GenerateFn;
 }
 
+/** Names in the footer's Fill picker. */
+const FILL_MODE_LABELS: Record<FillMode, string> = {
+  candidates: "All candidates",
+  eliminations: "With eliminations",
+  clean: "Clean up only",
+};
+
+/** The ✎ button for each fill mode. */
+const FILL_BUTTON: Record<FillMode, { text: string; title: string }> = {
+  candidates: { text: "✎ Fill", title: "Fill in all candidate notes" },
+  eliminations: {
+    text: "✎ Fill",
+    title:
+      "Fill in candidate notes, minus locked candidates, pairs and triples",
+  },
+  clean: {
+    text: "✎ Clean",
+    title: "Remove notes that clash with placed digits",
+  },
+};
+
 /** A game waiting for the player to confirm it may replace the current one. */
 interface PendingGame {
   question: string;
@@ -292,7 +320,7 @@ export interface AppHandle {
   setNotesMode(on: boolean): void;
   /** What the Hint button does: point at the next cell, then give its digit. */
   showHint(): void;
-  /** What the Fill button does: note every empty cell's candidates (one undo step). */
+  /** What the Fill button does (per the saved fill mode), as one undo step. */
   fillNotes(): void;
   /** What the ⏸ button (or P) does: stop the clock and hide the board, or resume. */
   togglePause(): void;
@@ -398,6 +426,7 @@ export function mountApp(
   const now = options.now ?? (() => new Date());
   const themeRoot = options.themeRoot ?? root.ownerDocument.documentElement;
   let theme = parseTheme(safeGet(storage, THEME_KEY));
+  let fillMode = parseFillMode(safeGet(storage, FILL_KEY));
   /** What to say about the solve that just happened (empty after a reload). */
   let solvedNote = "";
   /**
@@ -822,9 +851,17 @@ export function mountApp(
     themeSelect.append(opt);
   }
   themeLabel.append(themeSelect);
+  const fillLabel = el("label", "fill-label", "Fill ");
+  const fillSelect = el("select", "fill-mode");
+  for (const m of FILL_MODES) {
+    const opt = el("option", undefined, FILL_MODE_LABELS[m]);
+    opt.value = m;
+    fillSelect.append(opt);
+  }
+  fillLabel.append(fillSelect);
   const privacyLink = el("a", "privacy-link", "Privacy");
   privacyLink.setAttribute("href", "./privacy.html");
-  footer.append(themeLabel, privacyLink);
+  footer.append(themeLabel, fillLabel, privacyLink);
 
   app.append(
     updateBar,
@@ -895,6 +932,17 @@ export function mountApp(
       const dark = (meta.media ?? "").includes("dark");
       meta.content = dark ? colors.dark : colors.light;
     }
+  }
+
+  /** Pick what ✎ Fill does (saved), and label the button to match. */
+  function setFillMode(next: FillMode): void {
+    fillMode = parseFillMode(next);
+    try {
+      storage?.setItem(FILL_KEY, fillMode);
+    } catch {
+      // As in save(): the choice just won't persist.
+    }
+    render();
   }
 
   function setTheme(next: Theme): void {
@@ -1411,6 +1459,11 @@ export function mountApp(
     if (paused && !canPause()) paused = false;
     hintButton.disabled = solved || generating || paused;
     fillButton.disabled = solved || generating || paused;
+    const fill = FILL_BUTTON[fillMode];
+    fillButton.textContent = fill.text;
+    fillButton.title = `${fill.title} (F)`;
+    fillButton.setAttribute("aria-label", fill.title);
+    fillSelect.value = fillMode;
     pauseButton.hidden = !canPause();
     pauseButton.textContent = paused ? "▶" : "⏸";
     pauseButton.setAttribute("aria-label", paused ? "Resume" : "Pause");
@@ -1570,15 +1623,27 @@ export function mountApp(
       render();
       return;
     }
-    const next = fillNotes(state);
+    const next =
+      fillMode === "clean"
+        ? cleanNotes(state)
+        : fillNotes(state, fillMode === "eliminations");
     if (next === state) {
-      message = "✎ Notes are already filled in.";
+      message =
+        fillMode === "clean"
+          ? "✎ No notes clash with placed digits."
+          : "✎ Notes are already filled in.";
       dismissPending();
       render();
       return;
     }
+    const removed = notesRemoved(state, next);
     commit(next);
-    message = "✎ Notes filled in. Undo takes them back.";
+    message =
+      fillMode === "clean"
+        ? `✎ Removed ${removed} wrong note${removed === 1 ? "" : "s"}. Undo puts them back.`
+        : fillMode === "eliminations"
+          ? "✎ Notes filled in, minus eliminations. Undo takes them back."
+          : "✎ Notes filled in. Undo takes them back.";
     render();
   }
 
@@ -2728,6 +2793,9 @@ export function mountApp(
   onlineRefresh.addEventListener("click", () => void loadOnline());
   onlinePrev.addEventListener("click", () => stepOnlineDay(-1));
   onlineNext.addEventListener("click", () => stepOnlineDay(1));
+  fillSelect.addEventListener("change", () =>
+    setFillMode(parseFillMode(fillSelect.value)),
+  );
   themeSelect.addEventListener("change", () =>
     setTheme(parseTheme(themeSelect.value)),
   );
