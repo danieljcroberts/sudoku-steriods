@@ -11,6 +11,7 @@ import { newGame, serializeGame } from "../core/game";
 import {
   type AppHandle,
   BEST_TIMES_KEY,
+  LEADERBOARD_KEY,
   mountApp,
   STORAGE_KEY,
   THEME_KEY,
@@ -379,10 +380,14 @@ describe("app", () => {
         app.input(solution[i]!);
       }
     }
-    function remount(elapsed: number): void {
+    function remount(elapsed: number, game = knownGame()): void {
       app.destroy();
-      storage.setItem(STORAGE_KEY, serializeGame({ ...knownGame(), elapsed }));
-      app = mountApp(root, { storage, nextSeed: () => 99 });
+      storage.setItem(STORAGE_KEY, serializeGame({ ...game, elapsed }));
+      app = mountApp(root, {
+        storage,
+        nextSeed: () => 99,
+        now: () => new Date(2026, 11, 19, 10, 30),
+      });
     }
     const status = () => root.querySelector(".status")!.textContent;
     const best = () => root.querySelector<HTMLElement>(".best")!;
@@ -406,7 +411,9 @@ describe("app", () => {
       remount(150);
       expect(best().textContent).toBe("Best 1:40");
       solve();
-      expect(status()).toMatch(/Solved in 2:30! 🎉 Best easy: 1:40/);
+      expect(status()).toMatch(
+        /Solved in 2:30! 🎉 #2 on your easy leaderboard\. Best easy: 1:40/,
+      );
       expect(app.getBestTimes()).toEqual({ easy: 100 });
 
       remount(90);
@@ -438,6 +445,139 @@ describe("app", () => {
       remount(30);
       solve();
       expect(app.getBestTimes()).toEqual({ easy: 30 });
+    });
+  });
+
+  describe("leaderboard", () => {
+    function solve(): void {
+      const solution = parseGrid(EASY_SOLUTION);
+      for (let i = 0; i < 81; i++) {
+        if (app.getState().givens[i] !== 0) continue;
+        app.select(i);
+        app.input(solution[i]!);
+      }
+    }
+    function remount(
+      elapsed: number,
+      game = { ...knownGame(), seed: 7 },
+    ): void {
+      app.destroy();
+      storage.setItem(STORAGE_KEY, serializeGame({ ...game, elapsed }));
+      app = mountApp(root, {
+        storage,
+        nextSeed: () => 99,
+        now: () => new Date(2026, 11, 19, 10, 30),
+      });
+    }
+    const panel = () => root.querySelector<HTMLElement>(".leaderboard")!;
+    const rows = () =>
+      [...root.querySelectorAll(".leaderboard-entry")].map((r) =>
+        [...r.children].map((c) => c.textContent).join(" "),
+      );
+    const tab = (d: string) =>
+      button(`.leaderboard-tab[data-difficulty="${d}"]`);
+
+    it("opens with the current level's tab and an empty state", () => {
+      expect(panel().hidden).toBe(true);
+      button(".leaderboard-toggle").click();
+      expect(panel().hidden).toBe(false);
+      expect(button(".leaderboard-toggle").getAttribute("aria-expanded")).toBe(
+        "true",
+      );
+      expect(tab("easy").getAttribute("aria-selected")).toBe("true");
+      expect(rows()).toEqual([]);
+      expect(
+        root.querySelector<HTMLElement>(".leaderboard-empty")!.hidden,
+      ).toBe(false);
+      button(".leaderboard-close").click();
+      expect(panel().hidden).toBe(true);
+    });
+
+    it("adds solves in order, shows the placing and survives a remount", () => {
+      remount(200);
+      solve();
+      expect(app.getLeaderboard().easy).toEqual([
+        { seconds: 200, date: "2026-12-19", seed: 7 },
+      ]);
+      remount(100);
+      solve();
+      remount(150);
+      solve();
+      expect(root.querySelector(".status")!.textContent).toMatch(
+        /#2 on your easy leaderboard/,
+      );
+      const saved = JSON.parse(storage.getItem(LEADERBOARD_KEY)!);
+      expect(saved.easy.map((e: { seconds: number }) => e.seconds)).toEqual([
+        100, 150, 200,
+      ]);
+
+      button(".leaderboard-toggle").click();
+      expect(rows()).toEqual([
+        "#1 1:40 19 Dec 2026",
+        "#2 2:30 19 Dec 2026",
+        "#3 3:20 19 Dec 2026",
+      ]);
+      expect(
+        root.querySelector(".leaderboard-entry.latest")!.textContent,
+      ).toMatch(/^#2/);
+      expect(
+        root.querySelector<HTMLElement>(".leaderboard-empty")!.hidden,
+      ).toBe(true);
+
+      app.destroy();
+      app = mountApp(root, { storage, nextSeed: () => 99 });
+      expect(app.getLeaderboard().easy).toHaveLength(3);
+    });
+
+    it("switches difficulty tabs", () => {
+      storage.setItem(
+        LEADERBOARD_KEY,
+        JSON.stringify({ hard: [{ seconds: 600, date: "2026-03-04" }] }),
+      );
+      remount(10);
+      button(".leaderboard-toggle").click();
+      expect(rows()).toEqual([]);
+      tab("hard").click();
+      expect(tab("hard").getAttribute("aria-selected")).toBe("true");
+      expect(tab("easy").getAttribute("aria-selected")).toBe("false");
+      expect(rows()).toEqual(["#1 10:00 4 Mar 2026"]);
+    });
+
+    it("updates the open panel when a solve lands", () => {
+      remount(42);
+      button(".leaderboard-toggle").click();
+      solve();
+      expect(rows()).toEqual(["#1 0:42 19 Dec 2026"]);
+    });
+
+    it("tags shared puzzles as custom", () => {
+      remount(30, { ...knownGame(), seed: 0 });
+      solve();
+      expect(app.getLeaderboard().easy).toEqual([
+        { seconds: 30, date: "2026-12-19", seed: 0, custom: true },
+      ]);
+      button(".leaderboard-toggle").click();
+      expect(rows()).toEqual(["#1 0:30 19 Dec 2026 custom"]);
+    });
+
+    it("starts from existing best times when there is no leaderboard yet", () => {
+      storage.setItem(BEST_TIMES_KEY, JSON.stringify({ easy: 90 }));
+      remount(120);
+      expect(app.getLeaderboard()).toEqual({ easy: [{ seconds: 90 }] });
+      button(".leaderboard-toggle").click();
+      expect(rows()).toEqual(["#1 1:30 earlier"]);
+      solve();
+      expect(rows()).toEqual(["#1 1:30 earlier", "#2 2:00 19 Dec 2026"]);
+    });
+
+    it("closes with Escape and ignores a corrupt save", () => {
+      storage.setItem(LEADERBOARD_KEY, "{oops");
+      remount(30);
+      button(".leaderboard-toggle").click();
+      key("Escape");
+      expect(panel().hidden).toBe(true);
+      solve();
+      expect(app.getLeaderboard().easy).toHaveLength(1);
     });
   });
 

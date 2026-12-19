@@ -27,6 +27,13 @@ import {
   replacePresent,
   undoHistory,
 } from "../core/history";
+import {
+  addEntry,
+  deserializeLeaderboard,
+  type Leaderboard,
+  leaderboardFromBestTimes,
+  serializeLeaderboard,
+} from "../core/leaderboard";
 import { randomSeed } from "../core/random";
 import {
   type BestTimes,
@@ -47,6 +54,8 @@ import { parseTheme, type Theme, THEME_LABELS, THEMES } from "../core/theme";
 export const STORAGE_KEY = "sudoku-steriods:game";
 /** Fastest solve per difficulty (see core/records.ts). */
 export const BEST_TIMES_KEY = "sudoku-steriods:best";
+/** Top solve times per difficulty (see core/leaderboard.ts). */
+export const LEADERBOARD_KEY = "sudoku-steriods:leaderboard";
 /** The chosen colour theme (see core/theme.ts). */
 export const THEME_KEY = "sudoku-steriods:theme";
 /** URL query parameters that carry a shared puzzle. */
@@ -71,6 +80,8 @@ export interface AppOptions {
    * Defaults to the document's <html> element.
    */
   themeRoot?: HTMLElement;
+  /** Clock for leaderboard dates (injectable for tests). */
+  now?: () => Date;
 }
 
 /** A game waiting for the player to confirm it may replace the current one. */
@@ -84,6 +95,7 @@ interface PendingGame {
 export interface AppHandle {
   getState(): GameState;
   getBestTimes(): BestTimes;
+  getLeaderboard(): Leaderboard;
   select(i: number): void;
   input(value: number): void;
   undo(): void;
@@ -129,6 +141,15 @@ export function mountApp(
     deserializeGame(safeGet(storage, STORAGE_KEY)) ??
     newGame("easy", nextSeed());
   let bestTimes = deserializeBestTimes(safeGet(storage, BEST_TIMES_KEY));
+  // No leaderboard saved yet: start it from the older best times.
+  let leaderboard =
+    deserializeLeaderboard(safeGet(storage, LEADERBOARD_KEY)) ??
+    leaderboardFromBestTimes(bestTimes);
+  /** The entry added by the solve just made, to highlight it in the panel. */
+  let latest: { difficulty: Difficulty; rank: number } | null = null;
+  /** Difficulty tab shown in the leaderboard panel. */
+  let boardTab: Difficulty = "easy";
+  const now = options.now ?? (() => new Date());
   const themeRoot = options.themeRoot ?? root.ownerDocument.documentElement;
   let theme = parseTheme(safeGet(storage, THEME_KEY));
   /** What to say about the solve that just happened (empty after a reload). */
@@ -149,7 +170,7 @@ export function mountApp(
   const difficultySelect = el("select", "difficulty");
   difficultySelect.setAttribute("aria-label", "Difficulty");
   for (const d of DIFFICULTIES) {
-    const opt = el("option", undefined, d[0]!.toUpperCase() + d.slice(1));
+    const opt = el("option", undefined, capitalize(d));
     opt.value = d;
     difficultySelect.append(opt);
   }
@@ -160,7 +181,43 @@ export function mountApp(
   const shareButton = el("button", "share-toggle", "Share");
   shareButton.type = "button";
   shareButton.setAttribute("aria-expanded", "false");
-  toolbar.append(difficultySelect, newButton, checkButton, shareButton);
+  const boardButton = el("button", "leaderboard-toggle", "🏆");
+  boardButton.type = "button";
+  boardButton.setAttribute("aria-label", "Leaderboard");
+  boardButton.title = "Leaderboard";
+  boardButton.setAttribute("aria-expanded", "false");
+  toolbar.append(
+    difficultySelect,
+    newButton,
+    checkButton,
+    shareButton,
+    boardButton,
+  );
+
+  const boardPanel = el("section", "leaderboard");
+  boardPanel.setAttribute("aria-label", "Leaderboard");
+  boardPanel.hidden = true;
+  const boardTitle = el("h2", "leaderboard-title", "Your fastest solves");
+  const boardTabs = el("div", "leaderboard-tabs");
+  boardTabs.setAttribute("role", "tablist");
+  const tabButtons = new Map<Difficulty, HTMLButtonElement>();
+  for (const d of DIFFICULTIES) {
+    const tab = el("button", "leaderboard-tab", capitalize(d));
+    tab.type = "button";
+    tab.setAttribute("role", "tab");
+    tab.dataset.difficulty = d;
+    tabButtons.set(d, tab);
+    boardTabs.append(tab);
+  }
+  const boardList = el("ol", "leaderboard-list");
+  const boardEmpty = el(
+    "p",
+    "leaderboard-empty",
+    "No solves yet. Finish a puzzle to get on the board.",
+  );
+  const closeBoard = el("button", "leaderboard-close", "Close");
+  closeBoard.type = "button";
+  boardPanel.append(boardTitle, boardTabs, boardList, boardEmpty, closeBoard);
 
   const sharePanel = el("section", "share");
   sharePanel.setAttribute("aria-label", "Share or enter a puzzle");
@@ -261,7 +318,17 @@ export function mountApp(
   themeLabel.append(themeSelect);
   footer.append(themeLabel);
 
-  app.append(toolbar, sharePanel, confirmBar, info, grid, pad, actions, footer);
+  app.append(
+    toolbar,
+    sharePanel,
+    boardPanel,
+    confirmBar,
+    info,
+    grid,
+    pad,
+    actions,
+    footer,
+  );
   root.append(app);
 
   // --- Behaviour -----------------------------------------------------------
@@ -278,6 +345,14 @@ export function mountApp(
       storage?.setItem(BEST_TIMES_KEY, serializeBestTimes(bestTimes));
     } catch {
       // As in save(): best times just won't persist.
+    }
+  }
+
+  function saveLeaderboard(): void {
+    try {
+      storage?.setItem(LEADERBOARD_KEY, serializeLeaderboard(leaderboard));
+    } catch {
+      // As in save(): the leaderboard just won't persist.
     }
   }
 
@@ -310,7 +385,24 @@ export function mountApp(
   /** Called once, on the move that solves the puzzle. */
   function recordSolve(): void {
     const time = formatTime(state.elapsed);
-    const result = recordTime(bestTimes, state.difficulty, state.elapsed);
+    const { difficulty } = state;
+    const custom = state.seed === 0;
+    const added = addEntry(leaderboard, difficulty, {
+      seconds: state.elapsed,
+      date: isoDay(now()),
+      seed: state.seed,
+      ...(custom ? { custom } : {}),
+    });
+    latest = added.rank === null ? null : { difficulty, rank: added.rank };
+    if (added.rank !== null) {
+      leaderboard = added.board;
+      saveLeaderboard();
+    }
+    const placing =
+      added.rank === null
+        ? ""
+        : ` #${added.rank} on your ${difficulty} leaderboard.`;
+    const result = recordTime(bestTimes, difficulty, state.elapsed);
     if (result.isNewBest) {
       bestTimes = result.best;
       saveBestTimes();
@@ -319,8 +411,50 @@ export function mountApp(
           ? `Solved in ${time}! 🎉 Your first ${state.difficulty} best time.`
           : `Solved in ${time}! 🎉 New ${state.difficulty} best (was ${formatTime(result.previous)}).`;
     } else {
-      solvedNote = `Solved in ${time}! 🎉 Best ${state.difficulty}: ${formatTime(result.previous ?? 0)}.`;
+      solvedNote = `Solved in ${time}! 🎉${placing} Best ${state.difficulty}: ${formatTime(result.previous ?? 0)}.`;
     }
+  }
+
+  function renderLeaderboard(): void {
+    for (const [d, tab] of tabButtons) {
+      tab.setAttribute("aria-selected", String(d === boardTab));
+    }
+    const entries = leaderboard[boardTab] ?? [];
+    boardList.replaceChildren(
+      ...entries.map((entry, i) => {
+        const row = el("li", "leaderboard-entry");
+        if (latest?.difficulty === boardTab && latest.rank === i + 1)
+          row.classList.add("latest");
+        row.append(
+          el("span", "leaderboard-rank", `#${i + 1}`),
+          el("span", "leaderboard-time", formatTime(entry.seconds)),
+          el(
+            "span",
+            "leaderboard-date",
+            entry.date ? formatDay(entry.date) : "earlier",
+          ),
+        );
+        if (entry.custom)
+          row.append(el("span", "leaderboard-custom", "custom"));
+        return row;
+      }),
+    );
+    boardList.hidden = entries.length === 0;
+    boardEmpty.hidden = entries.length > 0;
+  }
+
+  function setBoardOpen(open: boolean): void {
+    boardPanel.hidden = !open;
+    boardButton.setAttribute("aria-expanded", String(open));
+    if (open) {
+      boardTab = state.difficulty;
+      renderLeaderboard();
+    }
+  }
+
+  function showTab(d: Difficulty): void {
+    boardTab = d;
+    renderLeaderboard();
   }
 
   function renderCell(
@@ -418,6 +552,7 @@ export function mountApp(
     if (!wasSolved && isComplete(state)) recordSolve();
     save();
     render();
+    if (!boardPanel.hidden) renderLeaderboard();
   }
 
   function input(value: number): void {
@@ -605,6 +740,16 @@ export function mountApp(
   closeShare.addEventListener("click", () => setShareOpen(false));
   playButton.addEventListener("click", playEntered);
   copyButton.addEventListener("click", () => void copyLink());
+  boardButton.addEventListener("click", () =>
+    setBoardOpen(boardPanel.hidden === true),
+  );
+  closeBoard.addEventListener("click", () => setBoardOpen(false));
+  boardTabs.addEventListener("click", (e) => {
+    const tab = (e.target as HTMLElement).closest<HTMLElement>(
+      ".leaderboard-tab",
+    );
+    if (tab?.dataset.difficulty) showTab(tab.dataset.difficulty as Difficulty);
+  });
   themeSelect.addEventListener("change", () =>
     setTheme(parseTheme(themeSelect.value)),
   );
@@ -619,6 +764,7 @@ export function mountApp(
       return;
     if (e.key === "Escape") {
       cancelNewGame();
+      setBoardOpen(false);
       return;
     }
     const mod = e.ctrlKey || e.metaKey;
@@ -684,6 +830,7 @@ export function mountApp(
   return {
     getState: () => state,
     getBestTimes: () => bestTimes,
+    getLeaderboard: () => leaderboard,
     select,
     input,
     undo,
@@ -709,6 +856,24 @@ function safeGet(storage: AppOptions["storage"], key: string): string | null {
   } catch {
     return null;
   }
+}
+
+function capitalize(s: string): string {
+  return s[0]!.toUpperCase() + s.slice(1);
+}
+
+/** The local calendar day of `d` as "YYYY-MM-DD". */
+function isoDay(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+const MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
+
+/** "2026-12-19" -> "19 Dec 2026". */
+function formatDay(iso: string): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  return `${d} ${MONTHS[(m ?? 1) - 1] ?? ""} ${y}`;
 }
 
 function errorText(e: unknown): string {
