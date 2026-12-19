@@ -153,7 +153,15 @@ body {
 
 .toolbar {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
+}
+
+/* Two rows, so labels never wrap on phones: difficulty + New game on top
+   (half each), then Check, Share and the icon buttons. */
+.toolbar .difficulty,
+.toolbar .new-game {
+  flex: 1 1 calc(50% - 4px);
 }
 
 .toolbar select,
@@ -165,12 +173,13 @@ body {
   border: 1px solid var(--line);
   background: var(--surface);
   color: var(--fg);
+  white-space: nowrap;
 }
 
 .toolbar .leaderboard-toggle,
 .toolbar .daily-button {
   flex: 0 0 auto;
-  padding: 10px 8px;
+  padding: 10px 14px;
 }
 
 .toolbar .share-toggle[aria-expanded="true"],
