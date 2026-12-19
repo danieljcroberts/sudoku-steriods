@@ -80,6 +80,17 @@ import {
   SHARE_PARAMS,
   shareQuery,
 } from "../core/share";
+import {
+  type DailyResults,
+  dailyDifficulty,
+  dailyGame,
+  dailyStreak,
+  deserializeDaily,
+  isDay,
+  recordDaily,
+  serializeDaily,
+  weekday,
+} from "../core/daily";
 import { parseTheme, type Theme, THEME_LABELS, THEMES } from "../core/theme";
 import { LiveConnection, type SocketFactory } from "./live";
 import { LIVE_SERVER } from "./live-config";
@@ -89,6 +100,8 @@ export const STORAGE_KEY = "sudoku-steriods:game";
 export const BEST_TIMES_KEY = "sudoku-steriods:best";
 /** Top solve times per difficulty (see core/leaderboard.ts). */
 export const LEADERBOARD_KEY = "sudoku-steriods:leaderboard";
+/** Solve time of each daily puzzle by day (see core/daily.ts). */
+export const DAILY_KEY = "sudoku-steriods:daily";
 /** The chosen colour theme (see core/theme.ts). */
 export const THEME_KEY = "sudoku-steriods:theme";
 /** The player's name for challenge links (optional). */
@@ -158,7 +171,7 @@ export interface AppOptions {
    * Defaults to the document's <html> element.
    */
   themeRoot?: HTMLElement;
-  /** Clock for leaderboard dates (injectable for tests). */
+  /** Clock for leaderboard dates and the daily puzzle (injectable for tests). */
   now?: () => Date;
   /**
    * WebSocket URL of the live server (default LIVE_SERVER in
@@ -200,6 +213,10 @@ export interface AppHandle {
   newGame(difficulty: Difficulty): void;
   /** What the "New game" button does: asks first if there is progress to lose. */
   requestNewGame(difficulty: Difficulty): void;
+  /** What the 📅 button does: play today's puzzle (asking first if needed). */
+  playDaily(): void;
+  /** Solve times of the daily puzzles solved, by day. */
+  getDailyResults(): DailyResults;
   /** Link that opens the current puzzle. */
   shareLink(): string;
   /**
@@ -264,6 +281,7 @@ export function mountApp(
   let leaderboard =
     deserializeLeaderboard(safeGet(storage, LEADERBOARD_KEY)) ??
     leaderboardFromBestTimes(bestTimes);
+  let dailyResults = deserializeDaily(safeGet(storage, DAILY_KEY));
   /** The entry added by the solve just made, to highlight it in the panel. */
   let latest: { difficulty: Difficulty; rank: number } | null = null;
   /** Difficulty tab shown in the leaderboard panel. */
@@ -311,6 +329,10 @@ export function mountApp(
   const shareButton = el("button", "share-toggle", "Share");
   shareButton.type = "button";
   shareButton.setAttribute("aria-expanded", "false");
+  const dailyButton = el("button", "daily-button", "📅");
+  dailyButton.type = "button";
+  dailyButton.setAttribute("aria-label", "Daily puzzle");
+  dailyButton.title = "Daily puzzle";
   const boardButton = el("button", "leaderboard-toggle", "🏆");
   boardButton.type = "button";
   boardButton.setAttribute("aria-label", "Leaderboard");
@@ -321,6 +343,7 @@ export function mountApp(
     newButton,
     checkButton,
     shareButton,
+    dailyButton,
     boardButton,
   );
 
@@ -461,6 +484,7 @@ export function mountApp(
   const info = el("div", "info");
   const timer = el("span", "timer");
   timer.setAttribute("aria-label", "Time");
+  const dailyLabel = el("span", "daily-label");
   const best = el("span", "best");
   const target = el("span", "target");
   const status = el("p", "status");
@@ -468,7 +492,7 @@ export function mountApp(
   const challengeButton = el("button", "challenge-button", "⚔ Challenge");
   challengeButton.type = "button";
   challengeButton.title = "Challenge a friend to beat your time";
-  info.append(timer, best, target, status, challengeButton);
+  info.append(timer, dailyLabel, best, target, status, challengeButton);
 
   /** Who is ahead (races) or who is here (co-op). */
   const leaders = el("div", "leaders");
@@ -578,6 +602,56 @@ export function mountApp(
     }
   }
 
+  function saveDaily(): void {
+    try {
+      storage?.setItem(DAILY_KEY, serializeDaily(dailyResults));
+    } catch {
+      // As in save(): the result just won't persist.
+    }
+  }
+
+  function today(): string {
+    return isoDay(now());
+  }
+
+  /** "Daily · Sat 19 Dec" on the daily puzzle; ✓ on 📅 once today's is done. */
+  function renderDaily(): void {
+    const day = state.daily;
+    dailyLabel.hidden = day === undefined;
+    dailyLabel.textContent = day === undefined ? "" : `📅 ${shortDay(day)}`;
+    dailyLabel.title =
+      day === undefined ? "" : `Daily puzzle, ${formatDay(day)}`;
+    const done = dailyResults[today()] !== undefined;
+    dailyButton.textContent = done ? "📅✓" : "📅";
+    dailyButton.title = done ? "Daily puzzle (solved today)" : "Daily puzzle";
+  }
+
+  function playDaily(): void {
+    const day = today();
+    const done = dailyResults[day];
+    const doneText =
+      done === undefined
+        ? ""
+        : ` You solved it in ${formatTime(done)}; replays don't change that.`;
+    if (state.daily === day) {
+      message = isComplete(state)
+        ? `You've solved today's puzzle. A new one comes tomorrow.`
+        : `This is today's daily puzzle.${doneText}`;
+      render();
+      return;
+    }
+    const difficulty = dailyDifficulty(day);
+    requestGame({
+      question: `Play today's daily puzzle (${difficulty})?`,
+      start: () => dailyGame(day),
+      yes: "Play daily",
+      then: () => {
+        message = `Daily ${difficulty} puzzle: the same grid for everyone today.${doneText}`;
+        render();
+      },
+    });
+  }
+
   function renderTimer(): void {
     timer.textContent = `⏱ ${formatTime(state.elapsed)}`;
   }
@@ -646,6 +720,18 @@ export function mountApp(
           : `Solved in ${time}! 🎉 New ${state.difficulty} best (was ${formatTime(result.previous)}).`;
     } else {
       solvedNote = `Solved in ${time}! 🎉${placing} Best ${state.difficulty}: ${formatTime(result.previous ?? 0)}.`;
+    }
+    if (state.daily !== undefined) {
+      const recorded = recordDaily(dailyResults, state.daily, state.elapsed);
+      if (recorded !== dailyResults) {
+        dailyResults = recorded;
+        saveDaily();
+        const streak = dailyStreak(dailyResults, today());
+        solvedNote +=
+          streak > 1
+            ? ` Daily done: ${streak} days in a row! 🔥`
+            : " Daily done!";
+      }
     }
   }
 
@@ -752,6 +838,7 @@ export function mountApp(
     redoButton.disabled = !canRedo(history) || solved;
     renderTimer();
     renderBest();
+    renderDaily();
     renderTarget();
     app.classList.toggle("solved", solved);
     status.textContent = solved
@@ -759,6 +846,7 @@ export function mountApp(
           solvedNote || `Solved in ${formatTime(state.elapsed)}! 🎉`,
           session?.started ? session.result : "",
           challengeResult(state.challenge),
+          message,
         ]
           .filter(Boolean)
           .join(" ")
@@ -1611,6 +1699,7 @@ export function mountApp(
   leaveRoomButton.addEventListener("click", leaveAndSay);
   playButton.addEventListener("click", playEntered);
   copyButton.addEventListener("click", () => void copyLink());
+  dailyButton.addEventListener("click", playDaily);
   boardButton.addEventListener("click", () =>
     setBoardOpen(boardPanel.hidden === true),
   );
@@ -1717,6 +1806,8 @@ export function mountApp(
     setNotesMode,
     newGame: startNewGame,
     requestNewGame,
+    playDaily,
+    getDailyResults: () => dailyResults,
     shareLink,
     challengeLink,
     progressLink,
@@ -1763,6 +1854,15 @@ function isoDay(d: Date): string {
 }
 
 const MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
+
+const WEEKDAYS = "Sun Mon Tue Wed Thu Fri Sat".split(" ");
+
+/** "2026-12-19" -> "Sat 19 Dec". */
+function shortDay(iso: string): string {
+  if (!isDay(iso)) return iso;
+  const [, m, d] = iso.split("-").map(Number);
+  return `${WEEKDAYS[weekday(iso)]} ${d} ${MONTHS[(m ?? 1) - 1] ?? ""}`;
+}
 
 /** "2026-12-19" -> "19 Dec 2026". */
 function formatDay(iso: string): string {

@@ -1,0 +1,89 @@
+import { describe, expect, it } from "vitest";
+import { isComplete } from "./game";
+import {
+  addDays,
+  dailyDifficulty,
+  dailyGame,
+  dailySeed,
+  dailyStreak,
+  deserializeDaily,
+  isDay,
+  recordDaily,
+  serializeDaily,
+  weekday,
+} from "./daily";
+
+describe("daily puzzle", () => {
+  it("validates days", () => {
+    expect(isDay("2026-12-19")).toBe(true);
+    expect(isDay("2028-02-29")).toBe(true);
+    expect(isDay("2026-02-29")).toBe(false);
+    expect(isDay("2026-13-01")).toBe(false);
+    expect(isDay("2026-1-01")).toBe(false);
+    expect(isDay(20261219)).toBe(false);
+    expect(() => dailySeed("tomorrow")).toThrow(/Invalid day/);
+  });
+
+  it("gives each day its own fixed, non-zero seed", () => {
+    expect(dailySeed("2026-12-19")).toBe(dailySeed("2026-12-19"));
+    expect(dailySeed("2026-12-19")).not.toBe(dailySeed("2026-12-20"));
+    expect(dailySeed("2026-12-19")).toBeGreaterThan(0);
+    expect(dailySeed("2026-12-19")).toBeLessThanOrEqual(0xffffffff);
+  });
+
+  it("gets harder through the week", () => {
+    expect(weekday("2026-12-19")).toBe(6); // Saturday
+    expect(dailyDifficulty("2026-12-21")).toBe("easy"); // Monday
+    expect(dailyDifficulty("2026-12-22")).toBe("easy");
+    expect(dailyDifficulty("2026-12-23")).toBe("medium");
+    expect(dailyDifficulty("2026-12-24")).toBe("medium");
+    expect(dailyDifficulty("2026-12-25")).toBe("hard");
+    expect(dailyDifficulty("2026-12-26")).toBe("hard");
+    expect(dailyDifficulty("2026-12-27")).toBe("expert"); // Sunday
+  });
+
+  it("builds the same game for everyone on a day", () => {
+    const a = dailyGame("2026-12-21");
+    const b = dailyGame("2026-12-21");
+    expect(a.givens).toEqual(b.givens);
+    expect(a.daily).toBe("2026-12-21");
+    expect(a.seed).toBe(dailySeed("2026-12-21"));
+    expect(a.difficulty).toBe("easy");
+    expect(isComplete(a)).toBe(false);
+    expect(dailyGame("2026-12-22").givens).not.toEqual(a.givens);
+  });
+
+  it("adds days across month and year ends", () => {
+    expect(addDays("2026-12-31", 1)).toBe("2027-01-01");
+    expect(addDays("2027-03-01", -1)).toBe("2027-02-28");
+  });
+
+  it("records only the first solve of a day", () => {
+    const once = recordDaily({}, "2026-12-19", 272.6);
+    expect(once).toEqual({ "2026-12-19": 272 });
+    expect(recordDaily(once, "2026-12-19", 100)).toBe(once);
+    expect(recordDaily(once, "bad", 100)).toBe(once);
+    expect(recordDaily(once, "2026-12-20", -1)).toBe(once);
+  });
+
+  it("counts the streak back from today, or from yesterday until today is done", () => {
+    const r = { "2026-12-17": 1, "2026-12-18": 1, "2026-12-19": 1 };
+    expect(dailyStreak(r, "2026-12-19")).toBe(3);
+    expect(dailyStreak(r, "2026-12-20")).toBe(3);
+    expect(dailyStreak(r, "2026-12-21")).toBe(0);
+    expect(dailyStreak({}, "2026-12-19")).toBe(0);
+  });
+
+  it("saves and loads results, dropping bad entries", () => {
+    const r = { "2026-12-19": 272 };
+    expect(deserializeDaily(serializeDaily(r))).toEqual(r);
+    expect(
+      deserializeDaily(
+        JSON.stringify({ "2026-12-19": 5, x: 3, "2026-12-20": "1" }),
+      ),
+    ).toEqual({ "2026-12-19": 5 });
+    expect(deserializeDaily("[1]")).toEqual({});
+    expect(deserializeDaily("{oops")).toEqual({});
+    expect(deserializeDaily(null)).toEqual({});
+  });
+});

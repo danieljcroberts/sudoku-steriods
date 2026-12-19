@@ -18,6 +18,8 @@ export interface GameState {
   elapsed: number;
   /** A friend's time to beat, when the puzzle came from a challenge link. */
   challenge?: Challenge;
+  /** The day ("YYYY-MM-DD") when this is that day's daily puzzle. */
+  daily?: string;
 }
 
 /** All valid note bits (1-9). */
@@ -180,6 +182,10 @@ export function deserializeGame(text: string | null): GameState | null {
         ? data.elapsed
         : 0;
     const challenge = validChallenge(data.challenge);
+    const daily =
+      typeof data.daily === "string" && /^\d{4}-\d{2}-\d{2}$/.test(data.daily)
+        ? data.daily
+        : undefined;
     return {
       givens: data.givens,
       values: data.values,
@@ -189,6 +195,7 @@ export function deserializeGame(text: string | null): GameState | null {
       notes,
       elapsed,
       ...(challenge ? { challenge } : {}),
+      ...(daily ? { daily } : {}),
     };
   } catch {
     return null;
