@@ -866,7 +866,13 @@ body {
 .footer {
   display: flex;
   justify-content: center;
+  align-items: center;
+  gap: 1rem;
   font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.privacy-link {
   color: var(--muted);
 }
 

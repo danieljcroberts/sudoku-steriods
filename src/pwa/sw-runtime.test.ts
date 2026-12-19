@@ -29,10 +29,14 @@ function setup(online: { value: boolean }) {
     },
     keys: async () => [...stores.keys()],
     delete: async (name: string) => stores.delete(name),
-    match: async (req: string | { url: string }, opts: { cacheName: string }) =>
-      stores
-        .get(opts.cacheName)
-        ?.get(abs(typeof req === "string" ? req : req.url)),
+    match: async (
+      req: string | { url: string },
+      opts: { cacheName: string; ignoreSearch?: boolean },
+    ) => {
+      const url = new URL(abs(typeof req === "string" ? req : req.url));
+      if (opts.ignoreSearch) url.search = "";
+      return stores.get(opts.cacheName)?.get(url.href);
+    },
   };
   const fetch = async (req: { url: string }) => {
     if (!online.value) throw new TypeError("offline");
@@ -50,7 +54,7 @@ function setup(online: { value: boolean }) {
     "caches",
     "fetch",
     "Response",
-    buildServiceWorker(["assets/app-1.js"]),
+    buildServiceWorker(["assets/app-1.js", "privacy.html"]),
   )(self, caches, fetch, Response);
 
   async function lifecycle(type: string): Promise<void> {
@@ -80,10 +84,17 @@ describe("generated service worker", () => {
     await sw.lifecycle("install");
     await sw.lifecycle("activate");
     online.value = false;
-    expect(await sw.request("./", "navigate")).toBe(
+    // "./" is precached too (the app shell under its directory URL).
+    expect(await sw.request("./", "navigate")).toBe("body of " + BASE);
+    expect(await sw.request("./?x=1", "navigate")).toBe("body of " + BASE);
+    expect(await sw.request("index.html", "navigate")).toBe(
       "body of " + BASE + "index.html",
     );
-    expect(await sw.request("./?x=1", "navigate")).toBe(
+    // Other precached pages open as themselves; unknown pages get the game.
+    expect(await sw.request("privacy.html", "navigate")).toBe(
+      "body of " + BASE + "privacy.html",
+    );
+    expect(await sw.request("nope.html", "navigate")).toBe(
       "body of " + BASE + "index.html",
     );
     expect(await sw.request("assets/app-1.js")).toBe(
