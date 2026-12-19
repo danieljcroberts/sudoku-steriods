@@ -397,6 +397,34 @@ describe("app", () => {
     }
   });
 
+  describe("update ready", () => {
+    it("is hidden until a new version is installed", () => {
+      expect(root.querySelector<HTMLElement>(".update")!.hidden).toBe(true);
+      app.showUpdate();
+      const bar = root.querySelector<HTMLElement>(".update")!;
+      expect(bar.hidden).toBe(false);
+      expect(bar.textContent).toContain("Update ready");
+      button(".update-later").click();
+      expect(bar.hidden).toBe(true);
+    });
+
+    it("saves the game, then reloads", () => {
+      app.destroy();
+      root.replaceChildren();
+      const saved: (number | undefined)[] = [];
+      const reload = vi.fn(() =>
+        saved.push(JSON.parse(storage.getItem(STORAGE_KEY)!).values[2]),
+      );
+      app = mountApp(root, { storage, nextSeed: () => 99, reload });
+      cell(2).click();
+      padButton(4).click();
+      app.showUpdate();
+      button(".update-reload").click();
+      expect(reload).toHaveBeenCalledTimes(1);
+      expect(saved).toEqual([4]);
+    });
+  });
+
   describe("best times", () => {
     function solve(): void {
       const solution = parseGrid(EASY_SOLUTION);

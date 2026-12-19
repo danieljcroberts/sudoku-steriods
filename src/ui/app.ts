@@ -182,6 +182,8 @@ export interface AppOptions {
   createSocket?: SocketFactory;
   /** Random numbers in [0, 1) for room codes and player ids. */
   random?: () => number;
+  /** Reloads the page (the "Reload" button on the update bar). */
+  reload?: () => void;
 }
 
 /** A game waiting for the player to confirm it may replace the current one. */
@@ -251,6 +253,8 @@ export interface AppHandle {
   getRoom(): { code: string; mode: LiveMode | null } | null;
   /** Link that invites a friend into the current live room ("" if none). */
   roomLink(): string;
+  /** Show the "Update ready" bar: a new version is waiting for a reload. */
+  showUpdate(): void;
   destroy(): void;
 }
 
@@ -481,6 +485,23 @@ export function mountApp(
   confirmBar.append(confirmText, confirmButtons);
   confirmBar.hidden = true;
 
+  // Shown when a new version of the app has been installed in the background.
+  const updateBar = el("div", "update");
+  updateBar.setAttribute("role", "status");
+  const updateText = el(
+    "p",
+    "update-text",
+    "Update ready. Reload to get the new version; your game is kept.",
+  );
+  const updateLater = el("button", "update-later", "Later");
+  updateLater.type = "button";
+  const updateReload = el("button", "update-reload", "Reload");
+  updateReload.type = "button";
+  const updateButtons = el("div", "update-buttons");
+  updateButtons.append(updateLater, updateReload);
+  updateBar.append(updateText, updateButtons);
+  updateBar.hidden = true;
+
   const info = el("div", "info");
   const timer = el("span", "timer");
   timer.setAttribute("aria-label", "Time");
@@ -549,6 +570,7 @@ export function mountApp(
   footer.append(themeLabel);
 
   app.append(
+    updateBar,
     toolbar,
     sharePanel,
     boardPanel,
@@ -1671,6 +1693,11 @@ export function mountApp(
   newButton.addEventListener("click", () =>
     requestNewGame(difficultySelect.value as Difficulty),
   );
+  updateLater.addEventListener("click", () => (updateBar.hidden = true));
+  updateReload.addEventListener("click", () => {
+    save();
+    options.reload?.();
+  });
   confirmYes.addEventListener("click", confirmNewGame);
   confirmNo.addEventListener("click", cancelNewGame);
   checkButton.addEventListener("click", check);
@@ -1842,6 +1869,9 @@ export function mountApp(
     getRoom: () =>
       session ? { code: session.room, mode: session.mode } : null,
     roomLink,
+    showUpdate: () => {
+      updateBar.hidden = false;
+    },
     destroy: () => {
       session?.conn.close();
       clearInterval(timerId);
