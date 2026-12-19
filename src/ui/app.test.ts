@@ -36,6 +36,7 @@ import {
   mountApp,
   NAME_KEY,
   ONLINE_KEY,
+  PAUSED_KEY,
   STORAGE_KEY,
   THEME_KEY,
 } from "./app";
@@ -51,6 +52,9 @@ class MemoryStorage {
   }
   setItem(k: string, v: string): void {
     this.data.set(k, v);
+  }
+  removeItem(k: string): void {
+    this.data.delete(k);
   }
 }
 
@@ -750,6 +754,22 @@ describe("app", () => {
     } finally {
       delete (document as { hidden?: boolean }).hidden;
     }
+  });
+
+  it("stays paused across a reload", () => {
+    button(".pause").click();
+    expect(storage.getItem(PAUSED_KEY)).toBe("1");
+    app.destroy();
+    root.replaceChildren();
+    app = mountApp(root, { storage, nextSeed: () => 99 });
+    expect(app.isPaused()).toBe(true);
+    expect(root.querySelector<HTMLElement>(".pause-cover")!.hidden).toBe(false);
+    button(".resume").click();
+    expect(storage.getItem(PAUSED_KEY)).toBeNull();
+    app.destroy();
+    root.replaceChildren();
+    app = mountApp(root, { storage, nextSeed: () => 99 });
+    expect(app.isPaused()).toBe(false);
   });
 
   it("offers no pause once solved", () => {
