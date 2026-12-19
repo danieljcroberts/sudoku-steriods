@@ -27,6 +27,7 @@ import {
   LEADERBOARD_KEY,
   STATS_KEY,
   LIVE_KEY,
+  LONG_PRESS_MS,
   mountApp,
   NAME_KEY,
   STORAGE_KEY,
@@ -387,6 +388,81 @@ describe("app", () => {
     cell(2).click(); // empty cell
     key("7"); // placing a 7 in row 0 highlights the note 7 too
     expect(matches()).toEqual(["7"]);
+  });
+
+  describe("highlighting a digit from the number pad", () => {
+    const sameCells = () =>
+      [...root.querySelectorAll<HTMLElement>(".cell.same")].map((c) =>
+        Number(c.dataset.index),
+      );
+    const cellsWith = (d: number) =>
+      app
+        .getState()
+        .values.flatMap((v, i) => (v === d ? [i] : []))
+        .sort((a, b) => a - b);
+    function press(v: number, ms: number): void {
+      const b = padButton(v);
+      b.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+      vi.advanceTimersByTime(ms);
+      b.dispatchEvent(new Event("pointerup", { bubbles: true }));
+      b.click();
+    }
+
+    it("highlights on a tap when no cell is selected, and toggles off", () => {
+      padButton(5).click();
+      expect(sameCells()).toEqual(cellsWith(5));
+      expect(sameCells().length).toBeGreaterThan(0);
+      expect(padButton(5).classList.contains("highlighted")).toBe(true);
+      expect(padButton(5).getAttribute("aria-pressed")).toBe("true");
+      expect(app.getState().values).toEqual(knownGame().values);
+      padButton(5).click();
+      expect(sameCells()).toEqual([]);
+      expect(padButton(5).classList.contains("highlighted")).toBe(false);
+    });
+
+    it("highlights notes of a digit not placed anywhere", () => {
+      cell(30).click();
+      app.setNotesMode(true);
+      key("5");
+      app.setNotesMode(false);
+      cell(2).click(); // empty cell: no digit highlighted
+      expect(cell(30).querySelector(".notes .match")).toBeNull();
+      vi.useFakeTimers();
+      try {
+        press(5, LONG_PRESS_MS);
+      } finally {
+        vi.useRealTimers();
+      }
+      expect(cell(30).querySelector(".notes .match")?.textContent).toBe("5");
+      expect(app.getState().values[2]).toBe(0); // the long press entered nothing
+      expect(sameCells()).toEqual(cellsWith(5));
+    });
+
+    it("a short press still enters the digit and clears the highlight", () => {
+      padButton(5).click(); // highlight 5 (nothing selected)
+      cell(2).click(); // selecting a cell clears it
+      expect(sameCells()).toEqual([]);
+      vi.useFakeTimers();
+      try {
+        press(9, 100);
+        expect(app.getState().values[2]).toBe(9);
+        press(4, LONG_PRESS_MS); // highlight 4 with a cell selected
+        expect(padButton(4).classList.contains("highlighted")).toBe(true);
+        press(1, 100); // entering a digit drops the pad highlight
+      } finally {
+        vi.useRealTimers();
+      }
+      expect(app.getState().values[2]).toBe(1);
+      expect(padButton(4).classList.contains("highlighted")).toBe(false);
+      expect(sameCells()).toEqual(cellsWith(1).filter((i) => i !== 2));
+    });
+
+    it("keyboard digits highlight with no cell selected; Escape clears", () => {
+      key("7");
+      expect(sameCells()).toEqual(cellsWith(7));
+      key("Escape");
+      expect(sameCells()).toEqual([]);
+    });
   });
 
   it("redoes undone moves, including pencil notes", () => {

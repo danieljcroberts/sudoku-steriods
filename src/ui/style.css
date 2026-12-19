@@ -347,6 +347,19 @@ body {
   color: var(--fg);
 }
 
+.numpad .num {
+  /* Long-press highlights a digit: no callout or text selection. */
+  -webkit-touch-callout: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* The digit picked on the pad to highlight (long-press / no cell selected). */
+.num.highlighted {
+  color: var(--on-accent);
+  background: var(--entry);
+}
+
 .num:active,
 .actions button:active,
 .toolbar button:active {

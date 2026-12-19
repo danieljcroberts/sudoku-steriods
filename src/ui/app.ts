@@ -130,6 +130,9 @@ export const HISTORY_KEY = "sudoku-steriods:history";
 
 /** What the link in the Share panel carries. */
 export type ShareMode = "puzzle" | "challenge" | "progress";
+/** How long a number-pad press must last to highlight that digit. */
+export const LONG_PRESS_MS = 450;
+
 const SHARE_MODES: ShareMode[] = ["puzzle", "challenge", "progress"];
 const SHARE_MODE_LABELS: Record<ShareMode, string> = {
   puzzle: "Puzzle",
@@ -347,6 +350,12 @@ export function mountApp(
     state,
   );
   let selected: number | null = null;
+  /**
+   * A digit picked on the number pad (long-press, or a tap with no cell
+   * selected) to highlight its cells and notes. 0 = none. Selecting a cell
+   * or entering a digit clears it.
+   */
+  let padHighlight = 0;
   let message = "";
   let notesMode = false;
   /**
@@ -635,11 +644,13 @@ export function mountApp(
   boardWrap.append(grid, pauseCover);
 
   const pad = el("div", "numpad");
+  const padButtons: HTMLButtonElement[] = [];
   for (let d = 1; d <= 9; d++) {
     const b = el("button", "num", String(d));
     b.type = "button";
     b.dataset.value = String(d);
     pad.append(b);
+    padButtons.push(b);
   }
 
   const actions = el("div", "actions");
@@ -994,7 +1005,9 @@ export function mountApp(
     const solved = isComplete(state);
     const peers =
       selected === null ? new Set<number>() : new Set(PEERS[selected]);
-    const selectedValue = selected === null ? 0 : state.values[selected]!;
+    if (paused) padHighlight = 0;
+    const selectedValue =
+      padHighlight || (selected === null ? 0 : state.values[selected]!);
     const partners = partnerCells();
     const shown = hint?.values === state.values ? hintCells(hint.hint) : null;
     const area = new Set(shown?.area);
@@ -1013,12 +1026,19 @@ export function mountApp(
       cell.classList.toggle("hint-pattern", pattern.has(i));
       cell.classList.toggle(
         "same",
-        selectedValue !== 0 && v === selectedValue && i !== selected,
+        selectedValue !== 0 &&
+          v === selectedValue &&
+          (i !== selected || padHighlight !== 0),
       );
       cell.setAttribute(
         "aria-label",
         `Row ${rowOf(i) + 1}, column ${colOf(i) + 1}, ${describe(i, v)}`,
       );
+    }
+    for (const b of padButtons) {
+      const on = padHighlight !== 0 && Number(b.dataset.value) === padHighlight;
+      b.classList.toggle("highlighted", on);
+      b.setAttribute("aria-pressed", String(on));
     }
     notesButton.setAttribute("aria-pressed", String(notesMode));
     notesButton.classList.toggle("active", notesMode);
@@ -1064,6 +1084,7 @@ export function mountApp(
   function select(i: number): void {
     if (i < 0 || i >= CELLS || paused) return;
     selected = i;
+    padHighlight = 0;
     message = "";
     dismissPending();
     if (session?.started && session.mode === "coop")
@@ -1094,8 +1115,23 @@ export function mountApp(
     if (!boardPanel.hidden) renderLeaderboard();
   }
 
+  /** Highlight a digit's cells and notes, or stop if it already is. */
+  function highlightDigit(d: number): void {
+    if (paused || d < 1 || d > 9) return;
+    padHighlight = padHighlight === d ? 0 : d;
+    render();
+  }
+
   function input(value: number): void {
+    if (selected === null && value !== 0) {
+      highlightDigit(value);
+      return;
+    }
     if (selected === null || isComplete(state) || generating || paused) return;
+    if (padHighlight !== 0) {
+      padHighlight = 0;
+      render();
+    }
     if (raceWaiting()) {
       message = "The race starts when your friend joins.";
       render();
@@ -1219,6 +1255,7 @@ export function mountApp(
     history = createHistory(state);
     pending = null;
     selected = null;
+    padHighlight = 0;
     message = note;
     solvedNote = "";
     save();
@@ -1995,7 +2032,32 @@ export function mountApp(
     const target = (e.target as HTMLElement).closest<HTMLElement>(".cell");
     if (target?.dataset.index) select(Number(target.dataset.index));
   });
+  // Long-pressing a pad digit highlights it (without entering it).
+  let pressTimer: ReturnType<typeof setTimeout> | undefined;
+  let longPressed = false;
+  const cancelPress = () => clearTimeout(pressTimer);
+  pad.addEventListener("pointerdown", (e) => {
+    const target = (e.target as HTMLElement).closest<HTMLElement>(".num");
+    if (!target?.dataset.value) return;
+    const d = Number(target.dataset.value);
+    longPressed = false;
+    cancelPress();
+    pressTimer = setTimeout(() => {
+      longPressed = true;
+      padHighlight = 0; // a long press always turns it on
+      highlightDigit(d);
+    }, LONG_PRESS_MS);
+  });
+  pad.addEventListener("pointerup", cancelPress);
+  pad.addEventListener("pointerleave", cancelPress);
+  pad.addEventListener("pointercancel", cancelPress);
+  // No context menu / text selection popup on a long press.
+  pad.addEventListener("contextmenu", (e) => e.preventDefault());
   pad.addEventListener("click", (e) => {
+    if (longPressed) {
+      longPressed = false;
+      return;
+    }
     const target = (e.target as HTMLElement).closest<HTMLElement>(".num");
     if (target?.dataset.value) input(Number(target.dataset.value));
   });
@@ -2088,6 +2150,10 @@ export function mountApp(
     )
       return;
     if (e.key === "Escape") {
+      if (padHighlight !== 0) {
+        padHighlight = 0;
+        render();
+      }
       cancelNewGame();
       setBoardOpen(false);
       return;
@@ -2206,6 +2272,7 @@ export function mountApp(
     destroy: () => {
       session?.conn.close();
       clearInterval(timerId);
+      clearTimeout(pressTimer);
       document.removeEventListener("keydown", onKey);
       root.replaceChildren();
     },
