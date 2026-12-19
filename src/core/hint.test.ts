@@ -92,6 +92,19 @@ describe("findHint", () => {
     expect(hintCells(hint).pattern).toEqual(last.cells);
   });
 
+  it("carries the candidates left after the eliminations", () => {
+    const [puzzle, solution] = PAIR.split(" ") as [string, string];
+    const { hint, grid } = untilPattern(puzzle, solution);
+    const before = candidatesOf(grid);
+    expect(hint.cands).toHaveLength(81);
+    let removed = 0;
+    for (let i = 0; i < 81; i++) {
+      expect(hint.cands[i]! & ~before[i]!).toBe(0);
+      removed += count(before[i]! & ~hint.cands[i]!);
+    }
+    expect(removed).toBeGreaterThan(0);
+  });
+
   const NEEDS = { ...EXPERT_NEEDS, ...EXTREME_NEEDS };
   for (const technique of [
     "xyzWing",
@@ -169,6 +182,7 @@ describe("findHint", () => {
         place: { cell: 3, digit: 2 },
       },
       before: [step],
+      cands: new Array<number>(81).fill(0),
     };
     expect(hintText(hint, 1)).toBe(
       "Look for a forcing chain: try 4 in cell (row 1, column 4) (dashed cells). That leads to a naked single.",

@@ -841,6 +841,8 @@ export interface NextPlacement {
   step: StepInfo & { place: { cell: number; digit: number } };
   /** Eliminations the rater needed first, in order (empty for plain singles). */
   before: StepInfo[];
+  /** Candidate bitmasks after those eliminations (0 for filled cells). */
+  cands: number[];
 }
 
 /**
@@ -861,6 +863,7 @@ export function nextPlacement(grid: Grid): NextPlacement | null {
       return {
         step: found as NextPlacement["step"],
         before,
+        cands: [...b.cands],
       };
     }
     before.push(found);

@@ -168,6 +168,24 @@ export function cleanNotes(state: GameState): GameState {
   return notes ? { ...state, notes } : state;
 }
 
+/**
+ * Apply a hint's eliminations to the notes: every noted cell keeps only the
+ * digits still in `cands` (candidate bitmasks). Cells without notes stay
+ * empty, and nothing is added. Returns the same state if nothing changes.
+ */
+export function eliminateNotes(state: GameState, cands: number[]): GameState {
+  let notes: number[] | null = null;
+  for (let i = 0; i < CELLS; i++) {
+    const old = state.notes[i]!;
+    if (old === 0) continue;
+    const mask = state.values[i] !== 0 ? 0 : old & cands[i]!;
+    if (mask === old) continue;
+    notes ??= [...state.notes];
+    notes[i] = mask;
+  }
+  return notes ? { ...state, notes } : state;
+}
+
 /** How many notes `cleanNotes` (or any other change) removed. */
 export function notesRemoved(before: GameState, after: GameState): number {
   let n = 0;

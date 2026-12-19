@@ -6,6 +6,7 @@ import {
   clearCell,
   deserializeGame,
   cleanNotes,
+  eliminateNotes,
   fillNotes,
   notesRemoved,
   parseFillMode,
@@ -275,5 +276,22 @@ describe("game", () => {
     expect(parseFillMode("clean")).toBe("clean");
     expect(parseFillMode(null)).toBe("candidates");
     expect(parseFillMode("bogus")).toBe("candidates");
+  });
+});
+
+describe("eliminateNotes", () => {
+  it("keeps only candidates that remain, in noted cells only", () => {
+    const g = knownGame();
+    const empty = g.values.findIndex((v) => v === 0);
+    const other = g.values.findIndex((v, i) => v === 0 && i > empty);
+    const noted = { ...g, notes: [...g.notes] };
+    noted.notes[empty] = (1 << 1) | (1 << 2) | (1 << 3);
+    const cands = new Array<number>(81).fill(0);
+    cands[empty] = (1 << 2) | (1 << 5);
+    cands[other] = 1 << 4;
+    const next = eliminateNotes(noted, cands);
+    expect(next.notes[empty]).toBe(1 << 2);
+    expect(next.notes[other]).toBe(0); // no notes there: nothing added
+    expect(eliminateNotes(next, cands)).toBe(next);
   });
 });

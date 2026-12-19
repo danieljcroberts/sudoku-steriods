@@ -32,6 +32,7 @@ import {
   setCell,
   toggleNote,
   cleanNotes,
+  eliminateNotes,
   type FillMode,
   FILL_MODES,
   fillNotes,
@@ -876,6 +877,10 @@ export function mountApp(
   const hintButton = el("button", "hint", "💡 Hint");
   hintButton.type = "button";
   hintButton.title = "Hint (H)";
+  const applyHintButton = el("button", "hint-apply", "✂ Apply");
+  applyHintButton.type = "button";
+  applyHintButton.hidden = true;
+  applyHintButton.title = "Remove the hint's eliminations from your notes";
   const fillButton = el("button", "fill-notes", "✎ Fill");
   fillButton.type = "button";
   fillButton.title = "Fill in all candidate notes (F)";
@@ -887,6 +892,7 @@ export function mountApp(
     fillButton,
     erase,
     hintButton,
+    applyHintButton,
   );
 
   const footer = el("div", "footer");
@@ -1553,6 +1559,12 @@ export function mountApp(
     redoButton.disabled = !canRedo(history) || done;
     if (paused && !canPause()) paused = false;
     hintButton.disabled = done || generating || paused;
+    applyHintButton.hidden = !(
+      hint?.values === state.values &&
+      hint.hint.kind === "step" &&
+      hint.hint.before.length > 0
+    );
+    applyHintButton.disabled = done || generating || paused;
     fillButton.disabled = done || generating || paused;
     const fill = FILL_BUTTON[fillMode];
     fillButton.textContent = fill.text;
@@ -1720,6 +1732,21 @@ export function mountApp(
     selected = hint.hint.cell;
     message = `💡 ${hintText(hint.hint, hint.level)}`;
     dismissPending();
+    render();
+  }
+
+  /** Remove the shown hint's eliminations from the notes (one undo step). */
+  function applyHintEliminations(): void {
+    if (finished() || generating || paused) return;
+    if (hint?.values !== state.values || hint.hint.kind !== "step") return;
+    const next = eliminateNotes(state, hint.hint.cands);
+    if (next === state) {
+      message = "✂ Your notes already match the hint.";
+    } else {
+      const removed = notesRemoved(state, next);
+      commit(next);
+      message = `✂ Removed ${removed} note${removed === 1 ? "" : "s"}. Undo puts them back.`;
+    }
     render();
   }
 
@@ -2911,6 +2938,7 @@ export function mountApp(
   redoButton.addEventListener("click", redo);
   notesButton.addEventListener("click", () => setNotesMode(!notesMode));
   hintButton.addEventListener("click", showHint);
+  applyHintButton.addEventListener("click", applyHintEliminations);
   fillButton.addEventListener("click", fillAllNotes);
   pauseButton.addEventListener("click", togglePause);
   resumeButton.addEventListener("click", togglePause);

@@ -26,6 +26,8 @@ export type Hint =
       digit: number;
       step: StepInfo;
       before: StepInfo[];
+      /** Candidates (bitmasks) once `before` has been applied. */
+      cands: number[];
     }
   /** The rater's techniques are stuck: the cell with the fewest options. */
   | { kind: "guess"; cell: number; digit: number; options: number[] };
@@ -83,6 +85,7 @@ export function findHint(values: Grid, solution: Grid): Hint | null {
       digit,
       step: next.step,
       before: next.before,
+      cands: next.cands,
     };
   }
   const cands = candidatesOf(values);
