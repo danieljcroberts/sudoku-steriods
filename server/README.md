@@ -71,3 +71,40 @@ migration in `wrangler.toml`, applied by the next `wrangler deploy`). It
 makes its own random key for signing tickets on first use, so there is no
 secret to set. Only days that are today or yesterday somewhere on Earth
 accept requests.
+
+## Removing bad names
+
+Names are free text, so the owner can hide them without a redeploy. A
+hidden name is shown as "Anonymous" on every board (past days too); the
+time stays. Two lists, kept in one `Moderation` Durable Object (`v3`
+migration), logic in `moderation.ts`:
+
+- **hidden ids**: hide one player's name;
+- **words**: a simple filter. A name containing a word is hidden, ignoring
+  case, spaces, punctuation, accents and look-alikes (`b.4.d` matches `bad`).
+  It matches inside words too, so prefer longer words to avoid hiding
+  innocent names.
+
+Boards re-read the lists at most once a minute. Removing an id or word
+brings the names back (nothing is rewritten).
+
+The admin routes are off (404) until you set a token of 16+ characters
+(this doesn't redeploy the code):
+
+```sh
+cd server
+npx wrangler secret put ADMIN_TOKEN    # paste a long random string
+```
+
+Then (`H="Authorization: Bearer <token>"`, `S=https://<worker host>`):
+
+```sh
+# Who posted what on a day (ids, posted name, shown name, time):
+curl -H "$H" $S/admin/scores/2026-12-19
+# Hide a player's name / add filter words:
+curl -H "$H" -d '{"hide":["<player id>"],"words":["badword"]}' $S/admin/moderation
+# Undo:
+curl -H "$H" -d '{"unhide":["<player id>"],"unwords":["badword"]}' $S/admin/moderation
+# Current lists:
+curl -H "$H" $S/admin/moderation
+```

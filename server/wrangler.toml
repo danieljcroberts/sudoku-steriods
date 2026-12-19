@@ -12,6 +12,11 @@ class_name = "LiveRoom"
 name = "SCORES"
 class_name = "ScoreBoard"
 
+# The owner's name moderation lists (hidden ids, filter words), one object.
+[[durable_objects.bindings]]
+name = "MODERATION"
+class_name = "Moderation"
+
 # SQLite-backed Durable Objects are available on the Workers free plan.
 [[migrations]]
 tag = "v1"
@@ -20,3 +25,7 @@ new_sqlite_classes = ["LiveRoom"]
 [[migrations]]
 tag = "v2"
 new_sqlite_classes = ["ScoreBoard"]
+
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["Moderation"]

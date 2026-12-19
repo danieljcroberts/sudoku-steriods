@@ -9,6 +9,7 @@ import {
   type Ticket,
 } from "../src/core/online-scores";
 import { isSolved } from "../src/core/validate";
+import { type ModerationData, NO_MODERATION, shownName } from "./moderation";
 
 /**
  * One day's online board, with no network or storage code: the Worker
@@ -215,16 +216,49 @@ export class ScoreDay {
       .sort(([, a], [, b]) => faster(a, b));
   }
 
-  /** The top of the board and, if `id` is on it, that player's place. */
-  board(id: string | null): OnlineBoard {
+  /**
+   * The top of the board and, if `id` is on it, that player's place. Names
+   * that `mod` hides or filters are shown as "Anonymous".
+   */
+  board(id: string | null, mod: ModerationData = NO_MODERATION): OnlineBoard {
     const board = this.ranked();
     const at = id === null ? -1 : board.findIndex(([pid]) => pid === id);
     return {
-      top: board
-        .slice(0, ONLINE_TOP)
-        .map(([, e]) => ({ name: e.name, seconds: e.seconds })),
+      top: board.slice(0, ONLINE_TOP).map(([pid, e]) => ({
+        name: shownName(pid, e.name, mod),
+        seconds: e.seconds,
+      })),
       total: board.length,
       you: at < 0 ? null : { rank: at + 1, seconds: board[at]![1].seconds },
     };
   }
+
+  /**
+   * Every entry with its player id, fastest first, for the owner (GET
+   * /admin/scores/<day>): `shown` is false for entries of another puzzle,
+   * `name` is what was posted and `public` what the board shows.
+   */
+  entries(mod: ModerationData = NO_MODERATION): AdminEntry[] {
+    const puzzle = this.puzzle();
+    return Object.entries(this.data.entries)
+      .sort(([, a], [, b]) => faster(a, b))
+      .map(([id, e]) => ({
+        id,
+        name: e.name,
+        public: shownName(id, e.name, mod),
+        seconds: e.seconds,
+        at: e.at,
+        shown: e.puzzle === puzzle,
+      }));
+  }
+}
+
+/** One entry as the owner sees it in GET /admin/scores/<day>. */
+export interface AdminEntry {
+  id: string;
+  name: string;
+  public: string;
+  seconds: number;
+  at: number;
+  shown: boolean;
 }
