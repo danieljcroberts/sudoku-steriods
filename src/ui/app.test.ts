@@ -8,7 +8,13 @@ import {
   knownGame,
 } from "../core/fixtures";
 import { newGame, serializeGame } from "../core/game";
-import { type AppHandle, BEST_TIMES_KEY, mountApp, STORAGE_KEY } from "./app";
+import {
+  type AppHandle,
+  BEST_TIMES_KEY,
+  mountApp,
+  STORAGE_KEY,
+  THEME_KEY,
+} from "./app";
 
 class MemoryStorage {
   data = new Map<string, string>();
@@ -564,6 +570,56 @@ describe("app", () => {
       expect(root.querySelector<HTMLElement>(".confirm")!.hidden).toBe(false);
       button(".confirm-no").click();
       expect(app.getState().values[2]).toBe(4);
+    });
+  });
+
+  describe("themes", () => {
+    const html = document.documentElement;
+    const picker = () => root.querySelector<HTMLSelectElement>(".theme")!;
+
+    afterEach(() => delete html.dataset.theme);
+
+    it("starts on the automatic theme", () => {
+      expect(app.getTheme()).toBe("auto");
+      expect(html.dataset.theme).toBe("auto");
+      expect(picker().value).toBe("auto");
+      expect([...picker().options].map((o) => o.value)).toEqual([
+        "auto",
+        "light",
+        "dark",
+        "sepia",
+        "contrast",
+      ]);
+    });
+
+    it("switches and saves the theme from the picker", () => {
+      picker().value = "dark";
+      picker().dispatchEvent(new Event("change"));
+      expect(app.getTheme()).toBe("dark");
+      expect(html.dataset.theme).toBe("dark");
+      expect(storage.getItem(THEME_KEY)).toBe("dark");
+    });
+
+    it("restores the saved theme and ignores unknown ones", () => {
+      app.setTheme("sepia");
+      app.destroy();
+      app = mountApp(root, { storage });
+      expect(app.getTheme()).toBe("sepia");
+      expect(picker().value).toBe("sepia");
+      expect(html.dataset.theme).toBe("sepia");
+
+      storage.setItem(THEME_KEY, "neon");
+      app.destroy();
+      app = mountApp(root, { storage });
+      expect(app.getTheme()).toBe("auto");
+    });
+
+    it("can put the theme on another element", () => {
+      const target = document.createElement("div");
+      app.destroy();
+      storage.setItem(THEME_KEY, "contrast");
+      app = mountApp(root, { storage, themeRoot: target });
+      expect(target.dataset.theme).toBe("contrast");
     });
   });
 });
