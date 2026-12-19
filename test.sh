@@ -25,4 +25,8 @@ test -f dist/manifest.webmanifest
 grep -q '"./assets/index-' dist/sw.js
 grep -q 'rel="manifest"' dist/index.html
 
+echo "== twa"
+# The TWA's origin proves it owns the app with this file (Vite copies public/ as-is).
+grep -q '"delegate_permission/common.handle_all_urls"' dist/.well-known/assetlinks.json
+
 echo "OK"

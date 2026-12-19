@@ -1,0 +1,41 @@
+{
+  "packageId": "io.github.danieljcroberts.sudokusteriods",
+  "host": "sudoku-steriods.pages.dev",
+  "name": "Sudoku Steriods",
+  "launcherName": "Sudoku",
+  "display": "standalone",
+  "orientation": "portrait",
+  "themeColor": "#1f2937",
+  "themeColorDark": "#1f2937",
+  "navigationColor": "#1f2937",
+  "navigationColorDark": "#1f2937",
+  "navigationDividerColor": "#1f2937",
+  "navigationDividerColorDark": "#1f2937",
+  "backgroundColor": "#f8fafc",
+  "enableNotifications": false,
+  "startUrl": "/",
+  "iconUrl": "https://danieljcroberts.github.io/sudoku-steriods/icon-512.png",
+  "maskableIconUrl": "https://danieljcroberts.github.io/sudoku-steriods/icon-maskable-512.png",
+  "fullScopeUrl": "https://sudoku-steriods.pages.dev/",
+  "splashScreenFadeOutDuration": 300,
+  "signingKey": {
+    "path": "./upload.jks",
+    "alias": "upload"
+  },
+  "appVersionCode": 1,
+  "appVersion": "0.1.0",
+  "shortcuts": [],
+  "generatorApp": "bubblewrap-cli",
+  "fallbackType": "customtabs",
+  "features": {},
+  "alphaDependencies": {
+    "enabled": false
+  },
+  "enableSiteSettingsShortcut": true,
+  "isChromeOSOnly": false,
+  "isMetaQuest": false,
+  "minSdkVersion": 24,
+  "fingerprints": [],
+  "additionalTrustedOrigins": [],
+  "retainedBundles": []
+}
