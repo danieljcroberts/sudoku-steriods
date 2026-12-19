@@ -3,6 +3,7 @@ import {
   canRedo,
   canUndo,
   createHistory,
+  mapHistory,
   pushHistory,
   redoHistory,
   replacePresent,
@@ -74,5 +75,15 @@ describe("history", () => {
     expect(a.present).toBe("b");
     expect(a.past).toEqual(["a"]);
     expect(b.present).toBe("a");
+  });
+
+  it("maps every state, past and future included", () => {
+    let h = createHistory(1);
+    h = pushHistory(h, 2);
+    h = pushHistory(h, 3);
+    h = undoHistory(h);
+    const m = mapHistory(h, (n) => n * 10);
+    expect(m).toEqual({ past: [10], present: 20, future: [30] });
+    expect(undoHistory(m).present).toBe(10);
   });
 });

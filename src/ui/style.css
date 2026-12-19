@@ -18,6 +18,7 @@
   --success: #16a34a;
   --warn: #f59e0b;
   --warn-bg: #fffbeb;
+  --partner: #ea580c;
   color-scheme: light;
   font-family:
     system-ui,
@@ -53,6 +54,7 @@
   --success: #4ade80;
   --warn: #f59e0b;
   --warn-bg: #3a2a0a;
+  --partner: #fb923c;
   color-scheme: dark;
 }
 
@@ -77,6 +79,7 @@
     --success: #4ade80;
     --warn: #f59e0b;
     --warn-bg: #3a2a0a;
+    --partner: #fb923c;
     color-scheme: dark;
   }
 }
@@ -100,6 +103,7 @@
   --success: #4d7c0f;
   --warn: #b45309;
   --warn-bg: #f8e7c2;
+  --partner: #c2410c;
   color-scheme: light;
 }
 
@@ -122,6 +126,7 @@
   --success: #5cff7a;
   --warn: #ffd60a;
   --warn-bg: #2b2400;
+  --partner: #ff8c00;
   color-scheme: dark;
 }
 
@@ -236,6 +241,11 @@ body {
 .cell.selected {
   background: var(--selected);
   outline: none;
+}
+
+.cell.partner {
+  /* A co-op partner's selected cell. */
+  box-shadow: inset 0 0 0 3px var(--partner);
 }
 
 .cell.conflict {
@@ -621,4 +631,120 @@ body {
   border: 1px solid var(--line);
   background: var(--surface);
   color: var(--fg);
+}
+
+/* Live play: the Co-op tab's mode picker and room controls. */
+.coop-modes {
+  display: flex;
+  gap: 4px;
+}
+
+.share .coop-mode {
+  flex: 1;
+  font-size: 0.8rem;
+  padding: 6px 2px;
+}
+
+.share .coop-mode[aria-selected="true"] {
+  border-color: var(--entry);
+  color: var(--entry);
+  font-weight: 600;
+}
+
+.live {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.live-code {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  text-transform: uppercase;
+  letter-spacing: 0.2em;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--fg);
+}
+
+.live-room {
+  margin: 0;
+  font-size: 1.2rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+
+/* Who is ahead in a race, or who is playing with you in co-op. */
+.leaders {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.9rem;
+}
+
+.leaders[hidden],
+.leaders [hidden],
+.live[hidden],
+.live [hidden],
+.coop-modes[hidden] {
+  display: none;
+}
+
+.leaders-text {
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.racer {
+  font-variant-numeric: tabular-nums;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.racer.leading {
+  background: var(--entry);
+  border-color: var(--entry);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+
+.racer.leading::before {
+  content: "▲ ";
+}
+
+.racer.offline {
+  opacity: 0.6;
+}
+
+.leaders-note,
+.leaders-offline {
+  color: var(--muted);
+}
+
+.leaders-offline {
+  color: var(--warn);
+}
+
+.live-leave {
+  flex: 0 0 auto;
+  font-size: 0.85rem;
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--fg);
+}
+
+.share .live-start {
+  background: var(--entry);
+  border-color: var(--entry);
+  color: var(--on-accent);
 }

@@ -34,6 +34,8 @@ export const SHARE_PARAMS = [
   "difficulty",
   "vs",
   "by",
+  "f",
+  "room",
   "v",
   "n",
   "t",

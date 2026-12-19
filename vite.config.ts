@@ -8,7 +8,7 @@ export default defineConfig({
   base: "./",
   plugins: [serviceWorkerPlugin()],
   test: {
-    include: ["src/**/*.test.ts"],
+    include: ["src/**/*.test.ts", "server/**/*.test.ts"],
     // The factory runner is a small shared box (4 cores, often heavily
     // loaded). One worker per test file (17+) starves each of CPU, so even a
     // trivial synchronous test can exceed the 5s default wall-clock timeout.

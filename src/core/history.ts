@@ -64,3 +64,15 @@ export function redoHistory<T>(h: History<T>): History<T> {
     future: h.future.slice(1),
   };
 }
+
+/**
+ * Apply `f` to every state, past and future included. Used for co-op: a
+ * partner's move is applied everywhere, so undo only undoes your own moves.
+ */
+export function mapHistory<T>(h: History<T>, f: (state: T) => T): History<T> {
+  return {
+    past: h.past.map(f),
+    present: f(h.present),
+    future: h.future.map(f),
+  };
+}

@@ -7,11 +7,14 @@ import {
   HARD_PUZZLE,
   knownGame,
 } from "../core/fixtures";
-import { newGame, serializeGame } from "../core/game";
+import { newGame, serializeGame, setCell, toggleNote } from "../core/game";
+import type { SocketLike } from "./live";
+import { Room } from "../../server/room";
 import {
   type AppHandle,
   BEST_TIMES_KEY,
   LEADERBOARD_KEY,
+  LIVE_KEY,
   mountApp,
   NAME_KEY,
   STORAGE_KEY,
@@ -738,8 +741,10 @@ describe("app", () => {
         remount(BASE);
         app.setName("  Dan ");
         expect(storage.getItem(NAME_KEY)).toBe("Dan");
-        // Before solving, the link is a race (no time).
-        expect(app.challengeLink()).toBe(`${BASE}?p=${EASY_PUZZLE}&by=Dan`);
+        // Before solving, the link is a race: no time, the cells filled so far.
+        expect(app.challengeLink()).toBe(
+          `${BASE}?p=${EASY_PUZZLE}&by=Dan&f=30`,
+        );
         expect(button(".challenge-button").hidden).toBe(true);
         withTime(272);
         solveRest();
@@ -906,5 +911,312 @@ describe("app", () => {
       app = mountApp(root, { storage, themeRoot: target });
       expect(target.dataset.theme).toBe("contrast");
     });
+  });
+});
+
+/** The live server in memory: the real room logic behind fake WebSockets. */
+class FakeLiveServer {
+  rooms = new Map<string, { room: Room; sockets: Set<FakeSocket> }>();
+  connect = (url: string): SocketLike => {
+    const u = new URL(url);
+    const code = u.pathname.split("/").pop()!;
+    const id = u.searchParams.get("id")!;
+    if (!this.rooms.has(code))
+      this.rooms.set(code, { room: new Room(), sockets: new Set() });
+    const entry = this.rooms.get(code)!;
+    const socket = new FakeSocket(this, entry, id);
+    queueMicrotask(() => {
+      socket.readyState = 1;
+      socket.onopen?.(new Event("open"));
+      const { welcome, joined } = entry.room.join(id);
+      for (const other of entry.sockets) other.deliver(joined);
+      entry.sockets.add(socket);
+      socket.deliver(welcome);
+    });
+    return socket;
+  };
+  /** Everything the server relayed (to check what races share). */
+  relayed: string[] = [];
+}
+
+class FakeSocket implements SocketLike {
+  readyState = 0;
+  onopen: SocketLike["onopen"] = null;
+  onmessage: SocketLike["onmessage"] = null;
+  onclose: SocketLike["onclose"] = null;
+  onerror: SocketLike["onerror"] = null;
+  constructor(
+    private server: FakeLiveServer,
+    private entry: { room: Room; sockets: Set<FakeSocket> },
+    private id: string,
+  ) {}
+  send(data: string): void {
+    const result = this.entry.room.receive(this.id, data);
+    if (!result) return;
+    this.server.relayed.push(result.out);
+    for (const s of this.entry.sockets) s.deliver(result.out);
+  }
+  close(): void {
+    this.readyState = 3;
+    if (!this.entry.sockets.delete(this)) return;
+    const left = this.entry.room.leave(this.id);
+    if (left) for (const s of this.entry.sockets) s.deliver(left);
+  }
+  deliver(text: string): void {
+    queueMicrotask(() => {
+      if (this.readyState === 1)
+        this.onmessage?.({ data: text } as MessageEvent);
+    });
+  }
+}
+
+/** Let queued socket messages arrive. */
+async function flush(): Promise<void> {
+  for (let i = 0; i < 3; i++) await new Promise((r) => setTimeout(r, 0));
+}
+
+describe("live play", () => {
+  const BASE = "https://example.com/p/sudoku/";
+  let server: FakeLiveServer;
+  let friendRoot: HTMLElement;
+  let friend: AppHandle | null;
+  let friendStorage: MemoryStorage;
+
+  function seq(start: number): () => number {
+    let x = start;
+    return () => (x = (x * 9301 + 49297) % 233280) / 233280;
+  }
+
+  function mountHost(url = BASE): void {
+    app.destroy();
+    app = mountApp(root, {
+      storage,
+      nextSeed: () => 1,
+      url,
+      liveServer: "wss://live.test",
+      createSocket: server.connect,
+      random: seq(1),
+    });
+  }
+
+  function mountFriend(url = BASE): AppHandle {
+    friend?.destroy();
+    friend = mountApp(friendRoot, {
+      storage: friendStorage,
+      nextSeed: () => 7,
+      url,
+      replaceUrl: () => {},
+      liveServer: "wss://live.test",
+      createSocket: server.connect,
+      random: seq(2),
+    });
+    return friend;
+  }
+
+  const leaders = (r: HTMLElement) =>
+    [...r.querySelectorAll(".leaders-text > span")].map((e) => e.textContent);
+  const leading = (r: HTMLElement) =>
+    r.querySelector(".racer.leading")?.textContent ?? null;
+  const statusOf = (r: HTMLElement) => r.querySelector(".status")!.textContent;
+  const solution = parseGrid(EASY_SOLUTION);
+
+  function solveAll(a: AppHandle): void {
+    for (let i = 0; i < 81; i++) {
+      if (a.getState().values[i] === solution[i]) continue;
+      a.select(i);
+      a.input(solution[i]!);
+    }
+  }
+
+  beforeEach(() => {
+    server = new FakeLiveServer();
+    friendRoot = document.createElement("div");
+    document.body.append(friendRoot);
+    friendStorage = new MemoryStorage();
+    friend = null;
+  });
+
+  afterEach(() => {
+    friend?.destroy();
+    friendRoot.remove();
+  });
+
+  it("hides the live modes when there is no live server", () => {
+    button(".share-toggle").click();
+    button('.share-mode[data-mode="progress"]').click();
+    expect(root.querySelector<HTMLElement>(".coop-modes")!.hidden).toBe(true);
+    expect(root.querySelector<HTMLElement>(".live")!.hidden).toBe(true);
+    expect(app.joinRoom("KXQB")).toMatch(/isn't switched on/);
+  });
+
+  it("races live, showing who is ahead by correct cells only", async () => {
+    mountHost();
+    app.setName("Dan");
+    button(".share-toggle").click();
+    button('.share-mode[data-mode="progress"]').click();
+    const picker = [...root.querySelectorAll(".coop-mode")];
+    expect(picker.map((b) => b.textContent)).toEqual([
+      "Live race",
+      "Live co-op",
+      "Pass the board",
+    ]);
+    expect(picker[0]!.getAttribute("aria-selected")).toBe("true");
+    button(".live-start").click();
+    const code = app.getRoom()!.code;
+    expect(app.getRoom()).toEqual({ code, mode: "race" });
+    expect(app.roomLink()).toBe(`${BASE}?room=${code}`);
+    expect(root.querySelector<HTMLInputElement>(".share-link")!.value).toBe(
+      app.roomLink(),
+    );
+    expect(root.querySelector(".live-room")!.textContent).toContain(code);
+    await flush();
+
+    // Nobody has joined: the board waits.
+    expect(leaders(root)).toEqual([
+      `Room ${code}: waiting for a friend to join…`,
+    ]);
+    app.select(2);
+    app.input(4);
+    expect(app.getState().values[2]).toBe(0);
+    expect(statusOf(root)).toMatch(/starts when your friend joins/);
+
+    // The friend opens the link (with a different game saved, no progress).
+    friendStorage.setItem(STORAGE_KEY, serializeGame(newGame("medium", 5)));
+    friendStorage.setItem(NAME_KEY, "Sam");
+    const f = mountFriend(`${BASE}?room=${code}`);
+    await flush();
+    expect(f.getRoom()).toEqual({ code, mode: "race" });
+    expect(f.getState().givens).toEqual(parseGrid(EASY_PUZZLE));
+    expect(statusOf(friendRoot)).toMatch(/race is on against Dan/);
+    expect(leaders(friendRoot)).toEqual(["You 30/81", "Dan 30/81"]);
+    expect(leaders(root)).toEqual(["You 30/81", "Sam 30/81"]);
+    expect(statusOf(root)).toMatch(/Sam joined\. Go!/);
+
+    // A right digit counts, a wrong one doesn't.
+    app.select(2);
+    app.input(4);
+    f.select(2);
+    f.input(9);
+    await flush();
+    expect(leaders(friendRoot)).toEqual(["You 30/81", "Dan 31/81"]);
+    expect(leading(friendRoot)).toBe("Dan 31/81");
+    expect(leading(root)).toBe("You 31/81");
+    // Only counts travel, never the digits.
+    expect(server.relayed.some((m) => m.includes('"move"'))).toBe(false);
+
+    solveAll(app);
+    await flush();
+    expect(statusOf(root)).toMatch(/You won the race! 🏁/);
+    expect(statusOf(friendRoot)).toMatch(/Dan finished in 0:00\. Keep going!/);
+    expect(leading(friendRoot)).toBe("Dan ✓ 0:00");
+    solveAll(f);
+    await flush();
+    expect(statusOf(friendRoot)).toMatch(/Dan won the race in 0:00\./);
+  });
+
+  it("plays co-op live on one board, with partner cursors and own undo", async () => {
+    let game = setCell(knownGame(), 2, 4);
+    game = toggleNote(game, 3, 6);
+    storage.setItem(STORAGE_KEY, serializeGame(game));
+    mountHost();
+    app.setName("Dan");
+    app.startRoom("coop");
+    const code = app.getRoom()!.code;
+    // Co-op keeps the board as it is.
+    expect(app.getState().values[2]).toBe(4);
+    await flush();
+    expect(leaders(root)).toEqual([`Room ${code}: waiting for a friend…`]);
+
+    // The friend has progress of their own, so is asked first.
+    friendStorage.setItem(STORAGE_KEY, serializeGame(newGame("medium", 5)));
+    const f = mountFriend();
+    const g = f.getState();
+    f.select(g.values.indexOf(0));
+    f.input(1);
+    expect(f.joinRoom(code.toLowerCase())).toBeNull();
+    await flush();
+    expect(friendRoot.querySelector(".confirm")!.textContent).toMatch(
+      /Join Dan's live co-op game\?/,
+    );
+    friendRoot.querySelector<HTMLButtonElement>(".confirm-yes")!.click();
+    await flush();
+    expect(f.getState().values).toEqual(app.getState().values);
+    expect(f.getState().notes).toEqual(app.getState().notes);
+    expect(leaders(root)).toEqual(["Co-op with your friend · 31/81"]);
+
+    // Moves go both ways.
+    f.select(4);
+    f.input(7);
+    await flush();
+    expect(app.getState().values[4]).toBe(7);
+    app.select(5);
+    app.input(8);
+    await flush();
+    expect(f.getState().values[5]).toBe(8);
+    // Each sees where the other is.
+    expect(
+      friendRoot.querySelector('.cell[data-index="5"]')!.classList,
+    ).toContain("partner");
+    expect(root.querySelector('.cell[data-index="4"]')!.classList).toContain(
+      "partner",
+    );
+
+    // Undo takes back only my own move, on both boards.
+    app.undo();
+    await flush();
+    expect(app.getState().values[5]).toBe(0);
+    expect(app.getState().values[4]).toBe(7);
+    expect(f.getState().values[5]).toBe(0);
+
+    // A reload rejoins the room and catches up on missed moves.
+    expect(JSON.parse(storage.getItem(LIVE_KEY)!).room).toBe(code);
+    app.destroy();
+    f.select(6);
+    f.input(2);
+    await flush();
+    mountHost();
+    await flush();
+    expect(app.getRoom()).toEqual({ code, mode: "coop" });
+    expect(app.getState().values[6]).toBe(2);
+    expect(app.getState().values[4]).toBe(7);
+
+    // Finishing together.
+    solveAll(f);
+    await flush();
+    expect(statusOf(root)).toMatch(/Solved together with/);
+
+    // Leaving forgets the room.
+    button(".live-leave").click();
+    expect(app.getRoom()).toBeNull();
+    expect(storage.getItem(LIVE_KEY)).toBe("");
+  });
+
+  it("leaves the room when the friend says no", async () => {
+    mountHost();
+    app.startRoom("coop");
+    const code = app.getRoom()!.code;
+    friendStorage.setItem(STORAGE_KEY, serializeGame(newGame("medium", 5)));
+    const f = mountFriend();
+    f.select(f.getState().values.indexOf(0));
+    f.input(1);
+    // A pasted room link works too.
+    expect(f.openPuzzle(`${BASE}?room=${code}`)).toBeNull();
+    await flush();
+    friendRoot.querySelector<HTMLButtonElement>(".confirm-no")!.click();
+    expect(f.getRoom()).toBeNull();
+    expect(f.getState().difficulty).toBe("medium");
+    expect(f.joinRoom("nope")).toMatch(/room code/);
+  });
+
+  it("shows who is ahead from a race link sent mid-game", () => {
+    mountHost(`${BASE}?p=${EASY_PUZZLE}&by=Dan&f=41`);
+    expect(leaders(root)).toEqual([
+      "You 30/81",
+      "Dan 41/81",
+      "(their count when they sent the link)",
+    ]);
+    expect(leading(root)).toBe("Dan 41/81");
+    expect(root.querySelector<HTMLElement>(".target")!.hidden).toBe(true);
+    expect(root.querySelector<HTMLElement>(".live-leave")!.hidden).toBe(true);
   });
 });
