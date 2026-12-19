@@ -382,12 +382,9 @@ body {
   gap: 8px;
 }
 
+/* The message always gets a full row below the timer, best and Challenge, so
+   on a phone it isn't squeezed into a tall narrow column beside them. */
 .info .status {
-  flex: 1;
-}
-
-/* Solved: timer, best and Challenge on one row, the message below. */
-.solved .info .status {
   flex: 1 1 100%;
   order: 1;
 }
