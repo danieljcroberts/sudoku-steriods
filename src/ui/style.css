@@ -189,6 +189,12 @@ body {
   color: var(--success);
 }
 
+/* A new puzzle is being made: the old board is on hold. */
+.generating .grid {
+  opacity: 0.5;
+  transition: opacity 0.2s 0.1s;
+}
+
 .grid {
   display: grid;
   grid-template-columns: repeat(9, 1fr);

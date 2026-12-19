@@ -1,6 +1,11 @@
 import { type Challenge, validChallenge } from "./challenge";
 import { CELLS, type Grid, isValidGridShape, PEERS } from "./board";
-import { type Difficulty, DIFFICULTIES, generatePuzzle } from "./generator";
+import {
+  type Difficulty,
+  DIFFICULTIES,
+  generatePuzzle,
+  type Puzzle,
+} from "./generator";
 import { findConflicts, isSolved } from "./validate";
 
 /** Immutable game state. All updates return a new object. */
@@ -26,7 +31,19 @@ export interface GameState {
 const NOTE_MASK = 0b11_1111_1110;
 
 export function newGame(difficulty: Difficulty, seed: number): GameState {
-  const { puzzle, solution } = generatePuzzle(difficulty, seed);
+  return gameFromGenerated(generatePuzzle(difficulty, seed));
+}
+
+/**
+ * A fresh game from a puzzle that was already generated (e.g. in a Web
+ * Worker): `gameFromGenerated(generatePuzzle(d, seed))` is `newGame`.
+ */
+export function gameFromGenerated({
+  puzzle,
+  solution,
+  difficulty,
+  seed,
+}: Puzzle): GameState {
   return {
     givens: puzzle,
     values: [...puzzle],

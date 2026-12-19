@@ -1,4 +1,5 @@
-import { type GameState, newGame } from "./game";
+import { gameFromGenerated, type GameState, newGame } from "./game";
+import type { Puzzle } from "./generator";
 import type { Difficulty } from "./generator";
 
 /**
@@ -67,6 +68,14 @@ export function dailyDifficulty(day: string): Difficulty {
 /** A new game on the given day's puzzle (marked with `daily`). */
 export function dailyGame(day: string): GameState {
   return { ...newGame(dailyDifficulty(day), dailySeed(day)), daily: day };
+}
+
+/** The daily puzzle for `day`, built from its already generated puzzle. */
+export function dailyGameFrom(day: string, puzzle: Puzzle): GameState {
+  return {
+    ...gameFromGenerated(puzzle),
+    daily: day,
+  };
 }
 
 /** The day after (offset 1) or before (-1) `day`. */
