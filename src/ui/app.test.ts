@@ -1439,6 +1439,7 @@ class FakeLiveServer {
       this.rooms.set(code, { room: new Room(), sockets: new Set() });
     const entry = this.rooms.get(code)!;
     const socket = new FakeSocket(this, entry, id);
+    this.sockets.push(socket);
     queueMicrotask(() => {
       socket.readyState = 1;
       socket.onopen?.(new Event("open"));
@@ -1451,6 +1452,8 @@ class FakeLiveServer {
   };
   /** Everything the server relayed (to check what races share). */
   relayed: string[] = [];
+  /** Every socket ever opened, oldest first. */
+  sockets: FakeSocket[] = [];
 }
 
 class FakeSocket implements SocketLike {
@@ -1475,6 +1478,11 @@ class FakeSocket implements SocketLike {
     if (!this.entry.sockets.delete(this)) return;
     const left = this.entry.room.leave(this.id);
     if (left) for (const s of this.entry.sockets) s.deliver(left);
+  }
+  /** The network drops: the server sees the player leave, the client a close. */
+  drop(): void {
+    this.close();
+    this.onclose?.({} as CloseEvent);
   }
   deliver(text: string): void {
     queueMicrotask(() => {
@@ -1783,6 +1791,45 @@ describe("live play", () => {
     button(".live-leave").click();
     expect(app.getRoom()).toBeNull();
     expect(storage.getItem(LIVE_KEY)).toBe("");
+  });
+
+  it("shows when a connection drops and comes back", async () => {
+    mountHost();
+    app.setName("Dan");
+    app.startRoom("coop");
+    await flush();
+    const f = mountFriend();
+    f.setName("Ann");
+    f.joinRoom(app.getRoom()!.code);
+    await flush();
+    expect(leaders(root)).toEqual(["Co-op with Ann · 30/81"]);
+    expect(leaders(friendRoot)).toEqual(["Co-op with Dan · 30/81"]);
+
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      server.sockets[0]!.drop();
+      expect(leaders(root)).toEqual([
+        "Co-op with Ann · 30/81",
+        "Reconnecting…",
+      ]);
+      expect(root.querySelector(".live-status.reconnecting")).not.toBeNull();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(leaders(friendRoot)).toEqual(["Co-op with Dan (offline) · 30/81"]);
+
+      // A move made while offline waits, then arrives on reconnect.
+      const cell = app.getState().values.indexOf(0);
+      app.select(cell);
+      app.input(solution[cell]!);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(f.getState().values[cell]).toBe(0);
+
+      await vi.advanceTimersByTimeAsync(1000);
+    } finally {
+      vi.useRealTimers();
+    }
+    await flush();
+    expect(leaders(root)).toEqual(["Co-op with Ann · 31/81"]);
+    expect(leaders(friendRoot)).toEqual(["Co-op with Dan · 31/81"]);
   });
 
   it("leaves the room when the friend says no", async () => {

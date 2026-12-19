@@ -893,6 +893,46 @@ body {
   color: var(--warn);
 }
 
+/* Connection dot: steady while connecting, pulsing after a drop. */
+.live-status {
+  white-space: nowrap;
+}
+
+.live-status::before,
+.racer.offline::after {
+  content: "";
+  display: inline-block;
+  width: 0.55em;
+  height: 0.55em;
+  border-radius: 50%;
+  background: var(--warn);
+  vertical-align: 0.05em;
+}
+
+.live-status::before {
+  margin-right: 0.35em;
+}
+
+.racer.offline::after {
+  margin-left: 0.35em;
+}
+
+.live-status.reconnecting::before {
+  animation: live-pulse 1s ease-in-out infinite alternate;
+}
+
+@keyframes live-pulse {
+  to {
+    opacity: 0.25;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live-status.reconnecting::before {
+    animation: none;
+  }
+}
+
 .live-leave,
 .live-rematch {
   flex: 0 0 auto;
