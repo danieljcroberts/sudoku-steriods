@@ -806,8 +806,24 @@ export function mountApp(
     cell.replaceChildren(box);
   }
 
-  function render(): void {
+  /** The game and prompt the difficulty picker was last synced to. */
+  let pickerGame: GameState["givens"] | null = null;
+  let pickerPending: PendingGame | null = null;
+
+  /**
+   * Show the current game's (or the pending new game's) difficulty, but only
+   * when the game or prompt changes, so a level the player has just picked
+   * isn't reverted by an unrelated render (tapping a cell, a clock tick).
+   */
+  function syncPicker(): void {
+    if (state.givens === pickerGame && pending === pickerPending) return;
+    pickerGame = state.givens;
+    pickerPending = pending;
     difficultySelect.value = pending?.difficulty ?? state.difficulty;
+  }
+
+  function render(): void {
+    syncPicker();
     const bad = conflicts(state);
     const solved = isComplete(state);
     const peers =

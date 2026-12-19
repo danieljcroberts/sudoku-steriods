@@ -147,6 +147,22 @@ describe("app", () => {
     expect(JSON.parse(storage.getItem(STORAGE_KEY)!).seed).toBe(99);
   });
 
+  it("keeps the picked difficulty while playing on", () => {
+    const select = root.querySelector<HTMLSelectElement>(".difficulty")!;
+    select.value = "hard";
+    select.dispatchEvent(new Event("change"));
+    cell(2).click();
+    padButton(4).click();
+    app.select(3);
+    expect(select.value).toBe("hard");
+    expect(app.getState().difficulty).toBe("easy");
+    button(".new-game").click();
+    expect(root.querySelector(".confirm")!.textContent).toMatch(/hard/);
+    button(".confirm-yes").click();
+    expect(app.getState().difficulty).toBe("hard");
+    expect(select.value).toBe("hard");
+  });
+
   it("offers beginner to expert levels", () => {
     const select = root.querySelector<HTMLSelectElement>(".difficulty")!;
     expect([...select.options].map((o) => o.textContent)).toEqual([
