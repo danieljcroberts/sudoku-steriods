@@ -94,9 +94,14 @@ describe("FINGERPRINTS_REQUIRED_FROM", () => {
   it("applies from the next release, not the current one", () => {
     // android.test.ts fails once appVersionCode reaches it with no fingerprint,
     // so the next `npm run release` needs Play's snippet first.
+    const files = { pkg: packageJson, lock: lockJson, twa: twaJson };
+    expect(() => release(files, "patch", assetLinksJson)).toThrow(
+      /fingerprint/,
+    );
     const next = release(
-      { pkg: packageJson, lock: lockJson, twa: twaJson },
+      files,
       "patch",
+      assetLinksJson.replace("[]", `["${"AA:".repeat(31)}AA"]`),
     );
     expect(next.versionCode).toBeGreaterThanOrEqual(FINGERPRINTS_REQUIRED_FROM);
   });
