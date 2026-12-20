@@ -91,6 +91,8 @@ beforeEach(() => {
   storage = new MemoryStorage();
   storage.setItem(STORAGE_KEY, serializeGame(knownGame()));
   app = mountApp(root, { storage, nextSeed: () => 99 });
+  // Most tests play the game, so leave the start screen.
+  button(".home-continue").click();
 });
 
 afterEach(() => {
@@ -676,6 +678,7 @@ describe("app", () => {
     vi.useFakeTimers();
     try {
       app = mountApp(root, { storage, nextSeed: () => 1 });
+      button(".home-continue").click();
       const appEl = root.querySelector(".app")!;
       const cover = root.querySelector<HTMLElement>(".pause-cover")!;
       app.select(2);
@@ -866,6 +869,131 @@ describe("app", () => {
     }
   });
 
+  describe("start screen, menu and settings", () => {
+    const homeEl = () => root.querySelector<HTMLElement>(".home")!;
+    const menuEl = () => root.querySelector<HTMLElement>(".menu")!;
+    const settingsEl = () => root.querySelector<HTMLElement>(".settings")!;
+    function remount(url?: string): void {
+      app.destroy();
+      app = mountApp(root, {
+        storage,
+        nextSeed: () => 99,
+        ...(url ? { url, replaceUrl: () => {} } : {}),
+      });
+    }
+
+    it("opens on the start screen when there is no game in progress", () => {
+      // The saved game has no moves.
+      remount();
+      expect(homeEl().hidden).toBe(false);
+      expect(root.querySelector(".app")!.classList.contains("home-view")).toBe(
+        true,
+      );
+      expect(button(".home-continue").textContent).toBe(
+        "Continue · Easy · 0:00",
+      );
+      // Keys do nothing behind it.
+      app.select(2);
+      key("4");
+      expect(app.getState().values[2]).toBe(0);
+      button(".home-continue").click();
+      expect(homeEl().hidden).toBe(true);
+    });
+
+    it("goes straight to a game that has moves", () => {
+      app.select(2);
+      app.input(4);
+      remount();
+      expect(homeEl().hidden).toBe(true);
+      // ‹ Menu goes back; Continue returns.
+      button(".home-button").click();
+      expect(homeEl().hidden).toBe(false);
+      button(".home-continue").click();
+      expect(homeEl().hidden).toBe(true);
+    });
+
+    it("skips the start screen when opened from a link", () => {
+      remount("https://example.com/?seed=5&d=hard");
+      expect(homeEl().hidden).toBe(true);
+      expect(app.getState().difficulty).toBe("hard");
+    });
+
+    it("starts a game of the level that is tapped", () => {
+      remount();
+      root
+        .querySelector<HTMLElement>('.home-level[data-difficulty="hard"]')!
+        .click();
+      expect(homeEl().hidden).toBe(true);
+      expect(app.getState().difficulty).toBe("hard");
+    });
+
+    it("asks before a level replaces a game with moves", () => {
+      app.select(2);
+      app.input(4);
+      button(".home-button").click();
+      root
+        .querySelector<HTMLElement>('.home-level[data-difficulty="hard"]')!
+        .click();
+      expect(homeEl().hidden).toBe(true);
+      expect(app.getState().difficulty).toBe("easy");
+      expect(root.querySelector<HTMLElement>(".confirm")!.hidden).toBe(false);
+    });
+
+    it("opens the daily, records and share panels from the start screen", () => {
+      remount();
+      button(".home-records").click();
+      expect(root.querySelector<HTMLElement>(".leaderboard")!.hidden).toBe(
+        false,
+      );
+      button(".home-button").click();
+      button(".home-enter").click();
+      expect(root.querySelector<HTMLElement>(".share")!.hidden).toBe(false);
+      button(".home-button").click();
+      button(".home-settings").click();
+      expect(settingsEl().hidden).toBe(false);
+      button(".home-button").click();
+      button(".home-daily").click();
+      expect(homeEl().hidden).toBe(true);
+      expect(app.getState().daily).toBeDefined();
+    });
+
+    it("keeps the extra controls in the menu, closed by Escape", () => {
+      expect(menuEl().hidden).toBe(true);
+      button(".menu-toggle").click();
+      expect(menuEl().hidden).toBe(false);
+      expect(button(".menu-toggle").getAttribute("aria-expanded")).toBe("true");
+      key("Escape");
+      expect(menuEl().hidden).toBe(true);
+      // Picking an item closes it.
+      button(".menu-toggle").click();
+      button(".share-toggle").click();
+      expect(menuEl().hidden).toBe(true);
+      expect(root.querySelector<HTMLElement>(".share")!.hidden).toBe(false);
+    });
+
+    it("has theme and fill settings in a panel", () => {
+      expect(settingsEl().hidden).toBe(true);
+      button(".menu-toggle").click();
+      button(".settings-toggle").click();
+      expect(settingsEl().hidden).toBe(false);
+      const theme = root.querySelector<HTMLSelectElement>(".theme")!;
+      expect(settingsEl().contains(theme)).toBe(true);
+      theme.value = "dark";
+      theme.dispatchEvent(new Event("change"));
+      expect(app.getTheme()).toBe("dark");
+      key("Escape");
+      expect(settingsEl().hidden).toBe(true);
+    });
+
+    it("only offers Redo when there is something to redo", () => {
+      expect(button(".redo").hidden).toBe(true);
+      app.select(2);
+      app.input(4);
+      app.undo();
+      expect(button(".redo").hidden).toBe(false);
+    });
+  });
+
   describe("update ready", () => {
     it("is hidden until a new version is installed", () => {
       expect(root.querySelector<HTMLElement>(".update")!.hidden).toBe(true);
@@ -911,6 +1039,7 @@ describe("app", () => {
         nextSeed: () => 99,
         now: () => new Date(2026, 11, 19, 10, 30),
       });
+      button(".home-continue").click();
     }
     const status = () => root.querySelector(".status")!.textContent;
     const best = () => root.querySelector<HTMLElement>(".best")!;
@@ -1250,6 +1379,7 @@ describe("app", () => {
         nextSeed: () => 99,
         now: () => new Date(2026, 11, 19, 10, 30),
       });
+      button(".home-continue").click();
     }
     const panel = () => root.querySelector<HTMLElement>(".leaderboard")!;
     const rows = () =>
