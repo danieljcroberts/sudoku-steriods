@@ -34,6 +34,14 @@ export interface LiveConnectionOptions {
   /** Called when the connection opens (true) or drops (false). */
   onStatus(connected: boolean): void;
   createSocket?: SocketFactory;
+  /**
+   * Where to listen for the network coming back (`online`) and the app coming
+   * back to the front (`visibilitychange`). Defaults to the page's window; none
+   * outside a browser.
+   */
+  events?: EventTarget;
+  /** Whether the page is hidden (then a visibility change doesn't wake us). */
+  hidden?: () => boolean;
 }
 
 /** URL of a room on the live server. */
@@ -61,9 +69,49 @@ export class LiveConnection {
   /** The relay has answered a ping on this socket (so it understands them). */
   private heartbeat = false;
   connected = false;
+  /** Removes the window listeners added in `listen`. */
+  private unlisten: (() => void)[] = [];
 
   constructor(private options: LiveConnectionOptions) {
+    this.listen();
     this.open();
+  }
+
+  /**
+   * Check the connection now: skip any backoff wait, or ping a socket that
+   * may have died while the phone was away, so a dead link is found within
+   * PONG_TIMEOUT_MS instead of PING_INTERVAL_MS + PONG_TIMEOUT_MS.
+   */
+  wake(): void {
+    if (this.closed) return;
+    const socket = this.socket;
+    if (socket === null) {
+      if (this.retryTimer !== null) clearTimeout(this.retryTimer);
+      this.retryTimer = null;
+      this.open();
+    } else if (socket.readyState === OPEN && this.heartbeat) {
+      this.sendPing(socket);
+    }
+  }
+
+  private listen(): void {
+    const target =
+      this.options.events ??
+      (typeof window !== "undefined" ? (window as EventTarget) : null);
+    if (!target) return;
+    const hidden =
+      this.options.hidden ??
+      (() => typeof document !== "undefined" && document.hidden);
+    const onOnline = () => this.wake();
+    const onVisible = () => {
+      if (!hidden()) this.wake();
+    };
+    target.addEventListener("online", onOnline);
+    target.addEventListener("visibilitychange", onVisible);
+    this.unlisten = [
+      () => target.removeEventListener("online", onOnline),
+      () => target.removeEventListener("visibilitychange", onVisible),
+    ];
   }
 
   send(message: ClientMessage): void {
@@ -75,6 +123,8 @@ export class LiveConnection {
   /** Leave for good: no more reconnects or messages. */
   close(): void {
     this.closed = true;
+    for (const off of this.unlisten) off();
+    this.unlisten = [];
     if (this.retryTimer !== null) clearTimeout(this.retryTimer);
     this.stopHeartbeat();
     const s = this.socket;
@@ -135,26 +185,27 @@ export class LiveConnection {
 
   private startHeartbeat(socket: SocketLike): void {
     this.stopHeartbeat();
-    const ping = () => {
-      if (this.socket !== socket || socket.readyState !== OPEN) return;
-      socket.send(PING);
-      if (this.heartbeat && this.pongTimer === null) {
-        this.pongTimer = setTimeout(() => {
-          this.pongTimer = null;
-          // No answer: give up on this socket without waiting for its close.
-          socket.onclose = socket.onmessage = socket.onerror = null;
-          socket.onopen = null;
-          try {
-            socket.close();
-          } catch {
-            // Already closing.
-          }
-          this.dropped(socket);
-        }, PONG_TIMEOUT_MS);
-      }
-    };
-    ping();
-    this.pingTimer = setInterval(ping, PING_INTERVAL_MS);
+    this.sendPing(socket);
+    this.pingTimer = setInterval(() => this.sendPing(socket), PING_INTERVAL_MS);
+  }
+
+  private sendPing(socket: SocketLike): void {
+    if (this.socket !== socket || socket.readyState !== OPEN) return;
+    socket.send(PING);
+    if (this.heartbeat && this.pongTimer === null) {
+      this.pongTimer = setTimeout(() => {
+        this.pongTimer = null;
+        // No answer: give up on this socket without waiting for its close.
+        socket.onclose = socket.onmessage = socket.onerror = null;
+        socket.onopen = null;
+        try {
+          socket.close();
+        } catch {
+          // Already closing.
+        }
+        this.dropped(socket);
+      }, PONG_TIMEOUT_MS);
+    }
   }
 
   private stopHeartbeat(): void {
