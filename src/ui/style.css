@@ -157,18 +157,16 @@ body {
   gap: 8px;
 }
 
-/* Two rows, so labels never wrap on phones: difficulty + New game on top
-   (half each), then Check, Share and the icon buttons. */
-.toolbar .difficulty,
-.toolbar .new-game {
-  flex: 1 1 calc(50% - 4px);
+/* Top bar: back to the start screen, and the menu sheet. */
+.toolbar {
+  justify-content: space-between;
 }
 
-.toolbar select,
-.toolbar button {
-  flex: 1;
+.toolbar button,
+.menu select,
+.menu button {
   font-size: 1rem;
-  padding: 10px 6px;
+  padding: 10px 14px;
   border-radius: 8px;
   border: 1px solid var(--line);
   background: var(--surface);
@@ -176,14 +174,95 @@ body {
   white-space: nowrap;
 }
 
-.toolbar .leaderboard-toggle,
-.toolbar .daily-button {
-  flex: 0 0 auto;
-  padding: 10px 14px;
+.menu {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
 }
 
-.toolbar .share-toggle[aria-expanded="true"],
-.toolbar .leaderboard-toggle[aria-expanded="true"] {
+.menu[hidden],
+.settings[hidden],
+.home[hidden] {
+  display: none;
+}
+
+.menu .difficulty {
+  grid-column: 1;
+}
+
+.settings {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.settings-title {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.settings-close {
+  align-self: flex-end;
+  padding: 8px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--fg);
+}
+
+/* Start screen: only this shows until a game is chosen. */
+.home {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.home-title {
+  margin: 8px 0 0;
+  text-align: center;
+  font-size: 2rem;
+}
+
+.home-subtitle {
+  margin: 8px 0 0;
+  font-size: 0.95rem;
+  color: var(--muted);
+}
+
+.home button {
+  font-size: 1.05rem;
+  padding: 14px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--fg);
+}
+
+.home .home-continue {
+  background: var(--entry);
+  color: var(--on-accent);
+  border-color: var(--entry);
+  font-weight: 600;
+}
+
+.home-levels,
+.home-more {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.app.home-view > :not(.home) {
+  display: none;
+}
+
+.menu .share-toggle[aria-expanded="true"],
+.menu .leaderboard-toggle[aria-expanded="true"],
+.menu .settings-toggle[aria-expanded="true"] {
   background: var(--peer);
 }
 
@@ -1226,7 +1305,7 @@ body {
 }
 
 .cal-day.solved {
-  background: var(--accent);
+  background: var(--entry);
   color: var(--on-accent);
 }
 

@@ -475,9 +475,8 @@ export function mountApp(
   const nextSeed = options.nextSeed ?? randomSeed;
   const pageUrl = options.url ?? "http://localhost/";
 
-  let state =
-    deserializeGame(safeGet(storage, STORAGE_KEY)) ??
-    newGame("easy", nextSeed());
+  const savedGame = deserializeGame(safeGet(storage, STORAGE_KEY));
+  let state = savedGame ?? newGame("easy", nextSeed());
   let bestTimes = deserializeBestTimes(safeGet(storage, BEST_TIMES_KEY));
   // No leaderboard saved yet: start it from the older best times.
   let leaderboard =
@@ -617,14 +616,31 @@ export function mountApp(
   boardButton.setAttribute("aria-label", "Leaderboard");
   boardButton.title = "Leaderboard";
   boardButton.setAttribute("aria-expanded", "false");
-  toolbar.append(
+  const homeButton = el("button", "home-button", "‹ Menu");
+  homeButton.type = "button";
+  homeButton.title = "Back to the start screen";
+  const menuButton = el("button", "menu-toggle", "☰");
+  menuButton.type = "button";
+  menuButton.setAttribute("aria-label", "Menu");
+  menuButton.title = "Menu";
+  menuButton.setAttribute("aria-expanded", "false");
+  const settingsButton = el("button", "settings-toggle", "⚙ Settings");
+  settingsButton.type = "button";
+  settingsButton.setAttribute("aria-expanded", "false");
+  // The everyday controls sit in a sheet behind ☰, so the game screen
+  // shows the board and little else.
+  const menuSheet = el("div", "menu");
+  menuSheet.hidden = true;
+  menuSheet.append(
     difficultySelect,
     newButton,
     checkButton,
     shareButton,
     dailyButton,
     boardButton,
+    settingsButton,
   );
+  toolbar.append(homeButton, menuButton);
 
   const boardPanel = el("section", "leaderboard");
   boardPanel.setAttribute("aria-label", "Leaderboard");
@@ -953,6 +969,12 @@ export function mountApp(
     applyHintButton,
   );
 
+  const settingsPanel = el("section", "settings");
+  settingsPanel.setAttribute("aria-label", "Settings");
+  settingsPanel.hidden = true;
+  const settingsTitle = el("h2", "settings-title", "Settings");
+  const closeSettings = el("button", "settings-close", "Close");
+  closeSettings.type = "button";
   const footer = el("div", "footer");
   const themeLabel = el("label", "theme-label", "Theme ");
   const themeSelect = el("select", "theme");
@@ -975,10 +997,51 @@ export function mountApp(
   const version = el("span", "app-version", `v${APP_VERSION}`);
   version.title = "App version";
   footer.append(themeLabel, fillLabel, privacyLink, version);
+  settingsPanel.append(settingsTitle, footer, closeSettings);
+
+  // Start screen: what to play, instead of a row of buttons.
+  const home = el("section", "home");
+  home.setAttribute("aria-label", "Start");
+  const homeTitle = el("h1", "home-title", "Sudoku");
+  const continueButton = el("button", "home-continue");
+  continueButton.type = "button";
+  const homeLevels = el("div", "home-levels");
+  const levelButtons = new Map<Difficulty, HTMLButtonElement>();
+  for (const d of DIFFICULTIES) {
+    const b = el("button", "home-level", capitalize(d));
+    b.type = "button";
+    b.dataset.difficulty = d;
+    levelButtons.set(d, b);
+    homeLevels.append(b);
+  }
+  const homeLevelsTitle = el("h2", "home-subtitle", "New game");
+  const homeDaily = el("button", "home-daily");
+  homeDaily.type = "button";
+  const homeFriend = el("button", "home-friend", "👥 Play with a friend");
+  homeFriend.type = "button";
+  const homeEnter = el("button", "home-enter", "✎ Enter a puzzle");
+  homeEnter.type = "button";
+  const homeRecords = el("button", "home-records", "🏆 Records");
+  homeRecords.type = "button";
+  const homeSettings = el("button", "home-settings", "⚙ Settings");
+  homeSettings.type = "button";
+  const homeMore = el("div", "home-more");
+  homeMore.append(homeFriend, homeEnter, homeRecords, homeSettings);
+  home.append(
+    homeTitle,
+    continueButton,
+    homeDaily,
+    homeLevelsTitle,
+    homeLevels,
+    homeMore,
+  );
 
   app.append(
+    home,
     updateBar,
     toolbar,
+    menuSheet,
+    settingsPanel,
     sharePanel,
     boardPanel,
     confirmBar,
@@ -987,7 +1050,6 @@ export function mountApp(
     boardWrap,
     pad,
     actions,
-    footer,
   );
   root.append(app);
 
@@ -1845,6 +1907,7 @@ export function mountApp(
     notesButton.classList.toggle("active", notesMode);
     undoButton.disabled = !canUndo(history) || done;
     redoButton.disabled = !canRedo(history) || done;
+    redoButton.hidden = redoButton.disabled;
     if (paused && !canPause()) paused = false;
     if (paused !== pausedSaved) {
       pausedSaved = paused;
@@ -2130,6 +2193,7 @@ export function mountApp(
     gameToken++;
     generating = false;
     paused = false;
+    if (homeOpen) setHomeOpen(false);
     if (!keepRoom) leaveRoom();
     state = next;
     history = createHistory(state);
@@ -3375,6 +3439,87 @@ export function mountApp(
     setTheme(parseTheme(themeSelect.value)),
   );
 
+  // --- Start screen, menu and settings --------------------------------------
+  /** The start screen is showing instead of the game. */
+  let homeOpen = false;
+
+  function setHomeOpen(open: boolean): void {
+    homeOpen = open;
+    home.hidden = !open;
+    app.classList.toggle("home-view", open);
+    if (open) {
+      setMenuOpen(false);
+      renderHome();
+    }
+  }
+
+  function renderHome(): void {
+    const resumable = !isComplete(state) && !finished();
+    continueButton.hidden = !resumable;
+    continueButton.textContent = `Continue · ${capitalize(state.difficulty)} · ${formatTime(state.elapsed)}`;
+    const day = today();
+    const done = dailyResults[day] !== undefined;
+    const streak = dailyStreak(dailyResults, day);
+    homeDaily.textContent =
+      `📅 Daily puzzle · ${shortDay(day)} · ${capitalize(dailyDifficulty(day))}` +
+      (done ? " ✓" : streak > 1 ? ` · 🔥 ${streak}` : "");
+    homeFriend.hidden = false;
+  }
+
+  function setMenuOpen(open: boolean): void {
+    menuSheet.hidden = !open;
+    menuButton.setAttribute("aria-expanded", String(open));
+  }
+
+  function setSettingsOpen(open: boolean): void {
+    settingsPanel.hidden = !open;
+    settingsButton.setAttribute("aria-expanded", String(open));
+  }
+
+  /** Leave the start screen for the game, then do `then` there. */
+  function fromHome(then?: () => void): void {
+    setHomeOpen(false);
+    then?.();
+    render();
+  }
+
+  homeButton.addEventListener("click", () => setHomeOpen(true));
+  menuButton.addEventListener("click", () =>
+    setMenuOpen(menuSheet.hidden === true),
+  );
+  // Picking something in the menu closes it (the level picker stays open).
+  menuSheet.addEventListener("click", (e) => {
+    if ((e.target as HTMLElement).closest("button")) setMenuOpen(false);
+  });
+  settingsButton.addEventListener("click", () =>
+    setSettingsOpen(settingsPanel.hidden === true),
+  );
+  closeSettings.addEventListener("click", () => setSettingsOpen(false));
+  continueButton.addEventListener("click", () => fromHome());
+  homeLevels.addEventListener("click", (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLElement>(".home-level");
+    if (b?.dataset.difficulty) {
+      const d = b.dataset.difficulty as Difficulty;
+      fromHome(() => requestNewGame(d));
+    }
+  });
+  homeDaily.addEventListener("click", () => fromHome(playDaily));
+  homeFriend.addEventListener("click", () =>
+    fromHome(() => openShare("progress")),
+  );
+  homeEnter.addEventListener("click", () =>
+    fromHome(() => openShare("puzzle")),
+  );
+  homeRecords.addEventListener("click", () =>
+    fromHome(() => {
+      setShareOpen(false);
+      setBoardOpen(true);
+    }),
+  );
+  homeSettings.addEventListener("click", () =>
+    fromHome(() => setSettingsOpen(true)),
+  );
+
   function onKey(e: KeyboardEvent): void {
     // Let form fields (difficulty picker, share panel) have their keys.
     if (
@@ -3383,9 +3528,15 @@ export function mountApp(
       e.target instanceof HTMLTextAreaElement
     )
       return;
+    if (homeOpen) return;
     if (e.key === "Escape") {
-      // One thing per press: an open explanation, the pad highlight, a
-      // prompt or panel, then the selected cell.
+      // One thing per press: the menu or settings, an open explanation, the
+      // pad highlight, a prompt or panel, then the selected cell.
+      if (menuSheet.hidden !== true || settingsPanel.hidden !== true) {
+        setMenuOpen(false);
+        setSettingsOpen(false);
+        return;
+      }
       if (explainTechnique !== null) {
         explainTechnique = null;
         render();
@@ -3471,6 +3622,16 @@ export function mountApp(
   applyTheme();
   resumeRoom();
   save();
+  // Open on the start screen unless there is a game to carry on or the page
+  // was opened from a link or room.
+  const fromLink = SHARE_PARAMS.some((k) =>
+    new URL(pageUrl).searchParams.has(k),
+  );
+  setHomeOpen(
+    !fromLink &&
+      session === null &&
+      (savedGame === null || isComplete(state) || !hasProgress(state)),
+  );
   render();
   openSharedFromUrl();
   prefetchNext();
