@@ -1962,7 +1962,10 @@ describe("live play", () => {
     });
   }
 
-  function mountFriend(url = BASE): AppHandle {
+  function mountFriend(
+    url = BASE,
+    extra: Partial<Parameters<typeof mountApp>[1]> = {},
+  ): AppHandle {
     friend?.destroy();
     friend = mountApp(friendRoot, {
       storage: friendStorage,
@@ -1972,6 +1975,7 @@ describe("live play", () => {
       liveServer: "wss://live.test",
       createSocket: server.connect,
       random: seq(2),
+      ...extra,
     });
     return friend;
   }
@@ -2021,6 +2025,32 @@ describe("live play", () => {
       await flush();
       return (msg: object) => socket.send(JSON.stringify({ ...msg, v: NEWER }));
     }
+
+    it("offers the Update bar when reloading can fetch the newer version", async () => {
+      const reload = vi.fn();
+      const send = await futurePlayer("KXQB");
+      send({ ...setupMessage("race", knownGame()) });
+      mountFriend(`${BASE}?room=KXQB`, { reload });
+      await flush();
+      const bar = friendRoot.querySelector<HTMLElement>(".update")!;
+      expect(bar.hidden).toBe(false);
+      expect(bar.textContent).toContain("play live");
+      friendRoot.querySelector<HTMLElement>(".update-reload")!.click();
+      expect(reload).toHaveBeenCalledTimes(1);
+    });
+
+    it("doesn't offer it inside the app, where Reload changes nothing", async () => {
+      const send = await futurePlayer("KXQB");
+      send({ ...setupMessage("race", knownGame()) });
+      mountFriend(`${BASE}?room=KXQB`, {
+        reload: vi.fn(),
+        reloadUpdates: false,
+      });
+      await flush();
+      expect(friendRoot.querySelector<HTMLElement>(".update")!.hidden).toBe(
+        true,
+      );
+    });
 
     it("won't join a room opened with a newer app, and tells its host", async () => {
       const send = await futurePlayer("KXQB");

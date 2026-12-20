@@ -191,6 +191,9 @@ const GONE_NOTES_MS = 2000;
 export const FILL_KEY = "sudoku-steriods:fill";
 /** The player's name for challenge links (optional). */
 export const NAME_KEY = "sudoku-steriods:name";
+const UPDATE_TEXT =
+  "Update ready. Reload to get the new version; your game is kept.";
+
 /** The live room being played in, so a reload rejoins it. */
 export const LIVE_KEY = "sudoku-steriods:live";
 /** Undo/redo steps of the saved game, so undo works after a reload. */
@@ -311,6 +314,12 @@ export interface AppOptions {
   random?: () => number;
   /** Reloads the page (the "Reload" button on the update bar). */
   reload?: () => void;
+  /**
+   * Whether reloading fetches a newer version (true for the web/PWA copy,
+   * false inside the Android app, which needs a store update). Default true.
+   * With `reload`, a newer live relay or room offers the Update bar.
+   */
+  reloadUpdates?: boolean;
   /**
    * Generates puzzles off the main thread (a Web Worker in main.ts), so the
    * page stays responsive while a hard puzzle is made. The next puzzle of the
@@ -830,11 +839,7 @@ export function mountApp(
   // Shown when a new version of the app has been installed in the background.
   const updateBar = el("div", "update");
   updateBar.setAttribute("role", "status");
-  const updateText = el(
-    "p",
-    "update-text",
-    "Update ready. Reload to get the new version; your game is kept.",
-  );
+  const updateText = el("p", "update-text", UPDATE_TEXT);
   const updateLater = el("button", "update-later", "Later");
   updateLater.type = "button";
   const updateReload = el("button", "update-reload", "Reload");
@@ -2878,6 +2883,14 @@ export function mountApp(
     saveLive();
   }
 
+  /** The Update bar after "Update the app to play live", when Reload helps. */
+  function offerLiveUpdate(): void {
+    if (!options.reload || options.reloadUpdates === false) return;
+    updateText.textContent =
+      "A newer version is needed to play live. Reload to get it; your game is kept.";
+    updateBar.hidden = false;
+  }
+
   function onLiveMessage(s: LiveSession, m: ServerMessage): void {
     if (m.type === "welcome") {
       const gap = versionGap(versionOf(m));
@@ -2888,6 +2901,7 @@ export function mountApp(
           gap === "newer"
             ? "Update the app to play live: the live server has a newer version."
             : "Live play is being updated. Try again in a few minutes.";
+        if (gap === "newer") offerLiveUpdate();
         render();
         return;
       }
@@ -2996,6 +3010,7 @@ export function mountApp(
         gap === "newer"
           ? `Update the app to play live: room ${s.room} was opened with a newer version.`
           : `Room ${s.room} was opened with an older version of the app. Ask your friend to update it.`;
+      if (gap === "newer") offerLiveUpdate();
       return;
     }
     s.setup = m;
@@ -3536,6 +3551,7 @@ export function mountApp(
       session ? { code: session.room, mode: session.mode } : null,
     roomLink,
     showUpdate: () => {
+      updateText.textContent = UPDATE_TEXT;
       updateBar.hidden = false;
     },
     destroy: () => {
