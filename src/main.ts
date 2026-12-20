@@ -1,6 +1,10 @@
 import "./ui/style.css";
 import { mountApp } from "./ui/app";
-import { type NativeHost, registerServiceWorker } from "./pwa/register";
+import {
+  type NativeHost,
+  isNativeApp,
+  registerServiceWorker,
+} from "./pwa/register";
 import { type GenerateFn, workerGenerator } from "./ui/generate";
 import { type NativeBarsHost, nativeStatusBar } from "./ui/native-bars";
 
@@ -31,6 +35,8 @@ const app = root
           ? (data) => navigator.share(data)
           : undefined,
       reload: () => window.location.reload(),
+      // Reloading only fetches a new version for the web copy, not the APK.
+      reloadUpdates: !isNativeApp(window as NativeHost),
       generate: createGenerator(),
       // Inside the Android app only: theme-color metas don't reach its bar.
       statusBar: nativeStatusBar(window as NativeBarsHost),
