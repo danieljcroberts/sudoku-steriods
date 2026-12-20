@@ -1322,3 +1322,12 @@ body {
   font-size: 0.6rem;
   font-variant-numeric: tabular-nums;
 }
+
+/* The icon-only buttons get words in the menu sheet. */
+.menu .daily-button::after {
+  content: " Daily puzzle";
+}
+
+.menu .leaderboard-toggle::after {
+  content: " Records";
+}
