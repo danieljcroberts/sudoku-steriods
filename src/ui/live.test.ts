@@ -134,6 +134,82 @@ describe("live connection", () => {
     conn.close();
   });
 
+  function connectWith(events: EventTarget, hidden = () => false) {
+    vi.useFakeTimers();
+    const sockets: FakeSocket[] = [];
+    const statuses: boolean[] = [];
+    const conn = new LiveConnection({
+      server: "wss://live.test",
+      room: "KXQB",
+      id: "abcd1234",
+      createSocket: (url) => {
+        const s = new FakeSocket(url);
+        sockets.push(s);
+        return s;
+      },
+      onMessage: () => {},
+      onStatus: (up) => statuses.push(up),
+      events,
+      hidden,
+    });
+    sockets[0]!.open();
+    sockets[0]!.receive({ type: "joined", from: "bbbb2222" });
+    sockets[0]!.onmessage?.({ data: PONG } as MessageEvent);
+    return { conn, sockets, statuses };
+  }
+
+  it("reconnects at once when the network comes back", () => {
+    const events = new EventTarget();
+    const { conn, sockets, statuses } = connectWith(events);
+    sockets[0]!.drop();
+    expect(statuses).toEqual([true, false]);
+    events.dispatchEvent(new Event("online")); // no backoff wait
+    expect(sockets).toHaveLength(2);
+    sockets[1]!.open();
+    expect(statuses).toEqual([true, false, true]);
+    // The timer that was waiting is gone, so nothing opens a third socket.
+    vi.advanceTimersByTime(60_000);
+    expect(sockets).toHaveLength(2);
+    conn.close();
+  });
+
+  it("doesn't open a second socket while one is still connecting", () => {
+    const events = new EventTarget();
+    const { conn, sockets } = connectWith(events);
+    sockets[0]!.drop();
+    events.dispatchEvent(new Event("online"));
+    events.dispatchEvent(new Event("online"));
+    expect(sockets).toHaveLength(2);
+    conn.close();
+  });
+
+  it("pings a live socket at once when the app comes back, and drops it if silent", () => {
+    const events = new EventTarget();
+    let hidden = true;
+    const { conn, sockets, statuses } = connectWith(events, () => hidden);
+    const s = sockets[0]!;
+    vi.advanceTimersByTime(PING_INTERVAL_MS - 1000);
+    events.dispatchEvent(new Event("visibilitychange"));
+    expect(pings(s)).toBe(1); // hidden: nothing to check
+    hidden = false;
+    events.dispatchEvent(new Event("visibilitychange"));
+    expect(pings(s)).toBe(2);
+    // No answer within the pong timeout: the dead socket is replaced.
+    vi.advanceTimersByTime(PONG_TIMEOUT_MS);
+    expect(statuses).toEqual([true, false]);
+    vi.advanceTimersByTime(1000);
+    expect(sockets).toHaveLength(2);
+    conn.close();
+  });
+
+  it("leaves the listeners alone after close", () => {
+    const events = new EventTarget();
+    const { conn, sockets } = connectWith(events);
+    conn.close();
+    events.dispatchEvent(new Event("online"));
+    expect(sockets).toHaveLength(1);
+  });
+
   it("never times out against a relay that doesn't answer pings", () => {
     const { conn, sockets, statuses } = connect();
     vi.advanceTimersByTime(10 * PING_INTERVAL_MS);
