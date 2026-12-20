@@ -1,6 +1,8 @@
 // Pure release logic (no fs, so Vitest and tsc can check it without
 // @types/node). scripts/release.mjs reads and writes the files.
 
+import { FINGERPRINTS_REQUIRED_FROM, parseAssetLinks } from "./assetlinks.ts";
+
 export type Bump = "patch" | "minor" | "major";
 
 const SEMVER = /^(\d+)\.(\d+)\.(\d+)$/;
@@ -54,8 +56,16 @@ export interface Release {
  * Capacitor versionName), the lockfile's copies of it, and twa-manifest.json
  * (appVersion = the same name, appVersionCode + 1 as Play needs a higher code
  * for every upload). Edits only those values so the formatting is kept.
+ *
+ * `assetlinks` is public/.well-known/assetlinks.json. Once the new versionCode
+ * reaches FINGERPRINTS_REQUIRED_FROM it must list a fingerprint, or this
+ * throws before anything is written (the same rule android.test.ts enforces).
  */
-export function release(files: ReleaseFiles, bump: string): Release {
+export function release(
+  files: ReleaseFiles,
+  bump: string,
+  assetlinks: string,
+): Release {
   const pkg = JSON.parse(files.pkg) as { version: string };
   const lock = JSON.parse(files.lock) as {
     version: string;
@@ -73,6 +83,16 @@ export function release(files: ReleaseFiles, bump: string): Release {
   }
   const version = nextVersion(pkg.version, bump);
   const versionCode = twa.appVersionCode + 1;
+  if (
+    versionCode >= FINGERPRINTS_REQUIRED_FROM &&
+    parseAssetLinks(assetlinks).target.sha256_cert_fingerprints.length === 0
+  ) {
+    throw new Error(
+      `assetlinks.json lists no fingerprint, so release ${versionCode} would show ` +
+        "a browser bar in the app. Add Play's App integrity snippet first: " +
+        "npm run assetlinks -- play.json (README, Play Store step 3)",
+    );
+  }
 
   const out: ReleaseFiles = {
     pkg: replaceOnce(files.pkg, /("version":\s*)"[^"]*"/, `$1"${version}"`),

@@ -95,7 +95,8 @@ different ID and builds no AAB, so only this workflow's bundle can go to Play).
    `npm run assetlinks -- AA:BB:...` with the value from
    `keytool -list -v -keystore upload.jks -alias upload`. Until the app-signing key is listed, the
    Play app shows a browser bar, so once `appVersionCode` passes the first upload (the next
-   `npm run release`), `./test.sh` fails while the list is empty.
+   `npm run release`), `npm run release` refuses while the list is empty (before any file is
+   changed), and `./test.sh` fails too.
 4. **Version.** Before each Play upload, run `npm run release -- patch` (or `minor`, `major`, or
    an exact `1.2.0`). It sets `version` in `package.json` (and the lockfile) and `appVersion` in
    `twa-manifest.json` to the new name, and adds 1 to `appVersionCode` (Play needs a higher one

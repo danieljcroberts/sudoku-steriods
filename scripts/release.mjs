@@ -18,8 +18,11 @@ const paths = {
 const files = Object.fromEntries(
   Object.entries(paths).map(([k, p]) => [k, readFileSync(p, "utf8")]),
 );
+// release() refuses (before any file is written) when the new versionCode
+// needs a fingerprint that assetlinks.json doesn't have yet.
+const assetlinks = readFileSync("public/.well-known/assetlinks.json", "utf8");
 try {
-  const r = release(files, bump);
+  const r = release(files, bump, assetlinks);
   for (const [k, p] of Object.entries(paths)) writeFileSync(p, r.files[k]);
   console.log(`Version ${r.version} (Play versionCode ${r.versionCode}).`);
   console.log("Next:");
