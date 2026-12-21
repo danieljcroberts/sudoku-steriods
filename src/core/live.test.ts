@@ -2,10 +2,13 @@ import { describe, expect, it } from "vitest";
 import { parseGrid } from "./board";
 import { encodeNotes } from "./challenge";
 import { EASY_PUZZLE, EASY_SOLUTION, knownGame } from "./fixtures";
-import { setCell, toggleNote } from "./game";
+import { clearCell, setCell, toggleNote } from "./game";
 import {
   applyMove,
+  contributions,
+  creditChanges,
   diffMoves,
+  emptyCredit,
   filledCount,
   gameFromSetup,
   leaderOf,
@@ -264,5 +267,25 @@ describe("live", () => {
     expect(leaderOf([r("a", 40), r("b", 40)])).toBeNull();
     expect(leaderOf([r("a", 70), r("b", 81, 300)])).toBe("b");
     expect(leaderOf([r("a", 81, 250), r("b", 81, 300)])).toBe("a");
+  });
+});
+
+describe("co-op credit", () => {
+  it("counts right digits per player", () => {
+    const g = knownGame();
+    const i = g.givens.indexOf(0);
+    const j = g.givens.indexOf(0, i + 1);
+    const credit = emptyCredit();
+    const a = setCell(g, i, g.solution[i]!);
+    creditChanges(credit, g, a, "me");
+    const wrong = g.solution[j] === 1 ? 2 : 1;
+    const b = setCell(a, j, wrong);
+    creditChanges(credit, a, b, "you");
+    expect([...contributions(credit, b)]).toEqual([["me", 1]]);
+    const c = setCell(b, j, g.solution[j]!);
+    creditChanges(credit, b, c, "you");
+    expect(contributions(credit, c).get("you")).toBe(1);
+    creditChanges(credit, c, clearCell(c, i), "you");
+    expect(contributions(credit, clearCell(c, i)).get("me")).toBeUndefined();
   });
 });

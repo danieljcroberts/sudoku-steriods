@@ -460,3 +460,38 @@ export function leaderOf(racers: Racer[]): string | null {
   }
   return best === null || tied ? null : best.id;
 }
+
+/** Co-op: who last put the digit in each cell (null for none/given). */
+export type Credit = (string | null)[];
+
+export function emptyCredit(): Credit {
+  return new Array<string | null>(CELLS).fill(null);
+}
+
+/** Credit `who` for every cell whose digit differs between `a` and `b`. */
+export function creditChanges(
+  credit: Credit,
+  a: GameState,
+  b: GameState,
+  who: string,
+): void {
+  for (let i = 0; i < CELLS; i++) {
+    if (b.givens[i] !== 0 || a.values[i] === b.values[i]) continue;
+    credit[i] = b.values[i] === 0 ? null : who;
+  }
+}
+
+/** Co-op: right digits each player placed (cells nobody is credited for are left out). */
+export function contributions(
+  credit: Credit,
+  state: GameState,
+): Map<string, number> {
+  const out = new Map<string, number>();
+  for (let i = 0; i < CELLS; i++) {
+    const who = credit[i];
+    if (!who || state.givens[i] !== 0) continue;
+    if (state.values[i] !== state.solution[i]) continue;
+    out.set(who, (out.get(who) ?? 0) + 1);
+  }
+  return out;
+}
