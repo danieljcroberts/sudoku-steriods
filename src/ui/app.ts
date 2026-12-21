@@ -1898,8 +1898,17 @@ export function mountApp(
         `Row ${rowOf(i) + 1}, column ${colOf(i) + 1}, ${describe(i, v)}`,
       );
     }
+    const placed = new Array<number>(10).fill(0);
+    for (let i = 0; i < state.values.length; i++) {
+      const v = state.values[i]!;
+      if (v !== 0 && v === state.solution[i]) placed[v]!++;
+    }
     for (const b of padButtons) {
-      const on = padHighlight !== 0 && Number(b.dataset.value) === padHighlight;
+      const d = Number(b.dataset.value);
+      const complete = placed[d] === 9;
+      b.classList.toggle("complete", complete);
+      b.title = complete ? `All nine ${d}s are placed` : "";
+      const on = padHighlight !== 0 && d === padHighlight;
       b.classList.toggle("highlighted", on);
       b.setAttribute("aria-pressed", String(on));
     }

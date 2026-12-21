@@ -336,6 +336,27 @@ describe("app", () => {
     expect(root.querySelector(".app")!.classList.contains("solved")).toBe(true);
   });
 
+  it("marks a pad digit complete once all nine are placed", () => {
+    const solution = parseGrid(EASY_SOLUTION);
+    const nums = () =>
+      Array.from(root.querySelectorAll<HTMLElement>(".numpad .num"));
+    expect(nums().some((b) => b.classList.contains("complete"))).toBe(false);
+    for (let i = 0; i < 81; i++) {
+      if (app.getState().givens[i] !== 0 || solution[i] !== 7) continue;
+      app.select(i);
+      app.input(7);
+    }
+    const done = nums().filter((b) => b.classList.contains("complete"));
+    expect(done.map((b) => b.dataset.value)).toContain("7");
+    // A wrong digit doesn't count.
+    const empty = app.getState().values.indexOf(0);
+    app.select(empty);
+    app.input(solution[empty]! === 1 ? 2 : 1);
+    expect(nums()[solution[empty]! - 1]!.classList.contains("complete")).toBe(
+      false,
+    );
+  });
+
   it("starts a new game at the chosen difficulty", () => {
     const select = root.querySelector<HTMLSelectElement>(".difficulty")!;
     select.value = "medium";

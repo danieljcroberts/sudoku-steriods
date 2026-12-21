@@ -467,6 +467,12 @@ body {
   -webkit-user-select: none;
 }
 
+/* All nine of this digit are placed: dim it (still tappable). */
+.num.complete {
+  opacity: 0.35;
+  text-decoration: line-through;
+}
+
 /* The digit picked on the pad to highlight (long-press / no cell selected). */
 .num.highlighted {
   color: var(--on-accent);
