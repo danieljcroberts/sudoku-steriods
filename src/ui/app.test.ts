@@ -2568,6 +2568,7 @@ describe("live play", () => {
     solveAll(f);
     await flush();
     expect(statusOf(root)).toMatch(/Solved together with/);
+    expect(statusOf(root)).toMatch(/Cells placed: .*\d/);
 
     // Leaving forgets the room.
     button(".live-leave").click();
@@ -2610,8 +2611,12 @@ describe("live play", () => {
       vi.useRealTimers();
     }
     await flush();
-    expect(leaders(root)).toEqual(["Co-op with Ann · 31/81"]);
-    expect(leaders(friendRoot)).toEqual(["Co-op with Dan · 31/81"]);
+    expect(leaders(root)).toEqual(["Co-op with Ann · 31/81", "You 1"]);
+    expect(leaders(friendRoot)).toEqual([
+      "Co-op with Dan · 31/81",
+      "You 0",
+      "Dan 1",
+    ]);
   });
 
   it("leaves the room when the friend says no", async () => {

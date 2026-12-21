@@ -62,6 +62,10 @@ import {
 } from "../core/leaderboard";
 import {
   applyMove,
+  contributions,
+  creditChanges,
+  emptyCredit,
+  type Credit,
   diffMoves,
   filledCount,
   gameFromSetup,
@@ -264,6 +268,8 @@ interface LiveSession {
   gaveUp: boolean;
   /** Players whose app speaks another protocol version: ignored. */
   mismatched: Set<string>;
+  /** Co-op: who last placed the digit in each cell. */
+  credit: Credit;
 }
 
 export interface AppOptions {
@@ -2639,6 +2645,9 @@ export function mountApp(
               id: s.id,
               seq: s.seq,
               ...(s.gaveUp ? { gaveUp: true } : {}),
+              ...(s.mode === "coop" && s.credit.some(Boolean)
+                ? { credit: s.credit }
+                : {}),
             })
           : "",
       );
@@ -2689,6 +2698,7 @@ export function mountApp(
       rematchBy: null,
       gaveUp: false,
       mismatched: new Set(),
+      credit: emptyCredit(),
     };
     return s;
   }
@@ -2863,10 +2873,20 @@ export function mountApp(
     const s = session;
     if (!s?.started) return;
     if (s.mode === "coop") {
+      creditChanges(s.credit, prev, state, s.id);
       for (const move of diffMoves(prev, state)) s.conn.send(move);
     } else if (filledCount(prev) !== filledCount(state)) {
       sendProgress(s);
     }
+  }
+
+  /** Co-op: "You placed 30, Dan 21." (empty when nobody is credited). */
+  function creditText(s: LiveSession): string {
+    const counts = contributions(s.credit, state);
+    const rows = [...counts]
+      .sort((a, b) => b[1] - a[1])
+      .map(([id, n]) => `${id === s.id ? "You" : nameOf(s, id)} ${n}`);
+    return rows.length ? ` Cells placed: ${rows.join(", ")}.` : "";
   }
 
   /** The move that solved the puzzle (ours or, in co-op, a partner's). */
@@ -2884,7 +2904,7 @@ export function mountApp(
     } else {
       const names = others(s).map((id) => nameOf(s, id));
       s.result = names.length
-        ? `Solved together with ${names.join(", ")}!`
+        ? `Solved together with ${names.join(", ")}!` + creditText(s)
         : "";
     }
   }
@@ -3108,15 +3128,20 @@ export function mountApp(
     }
   }
 
-  function receiveMove(s: LiveSession, m: MoveMessage): void {
+  function receiveMove(
+    s: LiveSession,
+    m: MoveMessage & { from: string },
+  ): void {
     if (!s.started) {
       if (s.roomBoard) s.roomBoard = applyMove(s.roomBoard, m);
       return;
     }
     if (s.mode !== "coop" || isComplete(state)) return;
     // Apply it to the whole history, so undo only takes back our own moves.
+    const before = state;
     history = mapHistory(history, (g) => applyMove(g, m));
     state = history.present;
+    creditChanges(s.credit, before, state, m.from);
     if (isComplete(state)) onSolved();
     save();
     saveHistory();
@@ -3176,6 +3201,12 @@ export function mountApp(
         return;
       session = openSession(room, mode, true, id, seq as number);
       session.gaveUp = mode === "race" && data.gaveUp === true;
+      if (
+        Array.isArray(data.credit) &&
+        data.credit.length === CELLS &&
+        data.credit.every((c) => c === null || isPlayerId(c))
+      )
+        session.credit = data.credit as Credit;
       coopMode = mode;
     } catch {
       // A bad save: just don't rejoin.
@@ -3246,6 +3277,27 @@ export function mountApp(
           note(
             `Co-op with ${names.join(", ")} · ${filledCount(state)}/${CELLS}`,
           );
+          const counts = contributions(s.credit, state);
+          if (counts.size > 0) {
+            const mine = counts.get(s.id) ?? 0;
+            const racers: Racer[] = [
+              { id: s.id, name: "You", filled: mine },
+              ...partners
+                .filter((id) => counts.has(id))
+                .map((id) => ({
+                  id,
+                  name: nameOf(s, id),
+                  filled: counts.get(id) ?? 0,
+                })),
+            ];
+            const top = leaderOf(racers);
+            for (const r of racers) {
+              const chip = el("span", "racer", `${r.name} ${r.filled}`);
+              chip.classList.toggle("leading", r.id === top);
+              chip.title = `Cells ${r.name === "You" ? "you" : r.name} placed`;
+              parts.push(chip);
+            }
+          }
         } else {
           note(`Room ${s.room}: waiting for a friend…`);
         }
